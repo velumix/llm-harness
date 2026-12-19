@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"tailscale.com/client/local"
+	_ "tailscale.com/feature/androidbin"
 	"tailscale.com/tsnet"
 )
 
@@ -37,29 +37,7 @@ var (
 	runs   = make([]Run, 0)
 )
 
-// configureAndroidDNS ensures CGO_ENABLED=0 Go binaries on Android/Termux
-// can resolve DNS even when /etc/resolv.conf is absent.
-func configureAndroidDNS() {
-	if _, err := os.Stat("/etc/resolv.conf"); err == nil {
-		return
-	}
-	dnsServer := strings.TrimSpace(os.Getenv("HARNESS_DNS"))
-	if dnsServer == "" {
-		dnsServer = "1.1.1.1:53"
-	}
-	net.DefaultResolver = &net.Resolver{
-		PreferGo: true,
-		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			d := net.Dialer{Timeout: 5 * time.Second}
-			return d.DialContext(ctx, network, dnsServer)
-		},
-	}
-	log.Printf("No /etc/resolv.conf detected; using fallback DNS %s", dnsServer)
-}
-
 func main() {
-	configureAndroidDNS()
-
 	allowedEmail := strings.TrimSpace(os.Getenv("ALLOWED_EMAIL"))
 	if allowedEmail == "" {
 		log.Fatal("Set ALLOWED_EMAIL to your Google login email used on Tailscale")
