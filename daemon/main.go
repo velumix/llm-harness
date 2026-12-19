@@ -85,6 +85,7 @@ func (b *LogBroker) Publish(ev StreamEvent) {
 type App struct {
 	store          *Store
 	broker         *LogBroker
+	antigravity    *AntigravityAuthManager
 	hostname       string
 	startedAt      time.Time
 	allowedOrigins map[string]bool
@@ -197,6 +198,7 @@ func main() {
 	app := &App{
 		store:          store,
 		broker:         NewLogBroker(),
+		antigravity:    NewAntigravityAuthManager(),
 		hostname:       hostname,
 		startedAt:      time.Now(),
 		allowedOrigins: allowedOrigins,
@@ -261,6 +263,44 @@ func main() {
 
 	mux.HandleFunc("GET /api/system", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, app.collectSystemStats())
+	})
+
+	mux.HandleFunc("GET /api/auth/antigravity/status", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, app.antigravity.Status(r.Context()))
+	})
+
+	mux.HandleFunc("POST /api/auth/antigravity/start", func(w http.ResponseWriter, r *http.Request) {
+		st, err := app.antigravity.StartLogin()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, st)
+	})
+
+	mux.HandleFunc("POST /api/auth/antigravity/complete", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Code string `json:"code"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Code) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "code is required"})
+			return
+		}
+		st, err := app.antigravity.CompleteLogin(body.Code)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "status": st})
+			return
+		}
+		writeJSON(w, http.StatusOK, st)
+	})
+
+	mux.HandleFunc("POST /api/auth/antigravity/logout", func(w http.ResponseWriter, r *http.Request) {
+		st, err := app.antigravity.Logout(r.Context())
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error(), "status": st})
+			return
+		}
+		writeJSON(w, http.StatusOK, st)
 	})
 
 	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {

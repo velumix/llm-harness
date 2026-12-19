@@ -42,5 +42,7 @@ rm -f "$HOME/.local/state/harness-daemon/supervisor.pid"
 sleep 4
 harness-ctl status
 '@
-    $restart | ssh -o BatchMode=yes $SshHost "tr -d '\r' | bash -s"
+    $b64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($restart.Replace("`r`n", "`n")))
+    ssh -o BatchMode=yes $SshHost "echo '$b64' | base64 -d | bash -s"
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }

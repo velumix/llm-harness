@@ -60,6 +60,10 @@ func (a *App) executeRun(ctx context.Context, run Run) {
 		a.emitLog(run.ID, "system", fmt.Sprintf("Dispatching to %s (%s) on %s", provider, model, a.hostname))
 
 		switch provider {
+		case "antigravity":
+			runErr = streamAntigravity(ctx, model, run.Prompt, emitToken, func(stream, line string) {
+				a.emitLog(run.ID, stream, line)
+			})
 		case "anthropic":
 			if cfg.AnthropicKey == "" {
 				runErr = errors.New("anthropic_api_key not configured — open Settings to add your key (or switch mode to Shell / Echo)")
@@ -103,6 +107,8 @@ func (a *App) executeRun(ctx context.Context, run Run) {
 
 func defaultModelForProvider(provider, fallback string) string {
 	switch provider {
+	case "antigravity":
+		return "default"
 	case "anthropic":
 		if strings.HasPrefix(fallback, "claude") {
 			return fallback

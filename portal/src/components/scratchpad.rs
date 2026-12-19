@@ -26,6 +26,7 @@ pub fn ScratchpadPane() -> impl IntoView {
     };
 
     let model_placeholder = move || match state.composer_provider.get().as_str() {
+        "antigravity" => "default (or model name)",
         "anthropic" => "claude-sonnet-4-20250514",
         "openai" => "gpt-4o-mini",
         "gemini" => "gemini-2.5-flash",
@@ -106,6 +107,7 @@ pub fn ScratchpadPane() -> impl IntoView {
                         on:change=move |ev| state.composer_provider.set(event_target_value(&ev))
                         class="bg-[#080b11] border border-[#232f42] focus:border-sky-500/70 focus:outline-none rounded-md px-2.5 py-1 text-xs text-slate-200 font-mono"
                     >
+                        <option value="antigravity">"Google Antigravity (OAuth)"</option>
                         <option value="echo">"Echo (Local Stream Test)"</option>
                         <option value="anthropic">"Anthropic (Claude)"</option>
                         <option value="openai">"OpenAI / Compatible"</option>

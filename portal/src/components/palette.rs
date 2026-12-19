@@ -17,11 +17,13 @@ const ACTIONS: &[PaletteAction] = &[
     PaletteAction { id: "view:terminal", title: "Live Termux Terminal Focus", subtitle: "Maximize live WSS console and shell bar", tag: "View" },
     PaletteAction { id: "view:telemetry", title: "Pixel 7 Pro Telemetry", subtitle: "Inspect RAM, /data disk, SQLite DB, and Go heap", tag: "View" },
     PaletteAction { id: "toggle:sidebar", title: "Toggle Job Queue Sidebar", subtitle: "Show or hide persisted SQLite run history", tag: "Layout" },
-    PaletteAction { id: "open:settings", title: "Open Daemon Settings & API Keys", subtitle: "Configure Anthropic, OpenAI, Gemini, and default model", tag: "Settings" },
+    PaletteAction { id: "auth:antigravity", title: "Sign in to Google Antigravity (OAuth)", subtitle: "Open Settings and sign in with your Google account via agy", tag: "Auth" },
+    PaletteAction { id: "open:settings", title: "Open Daemon Settings & API Keys", subtitle: "Configure Google Antigravity, Anthropic, OpenAI, Gemini, and default model", tag: "Settings" },
     PaletteAction { id: "sync:all", title: "Sync Daemon State", subtitle: "Refresh health, telemetry, runs, and settings", tag: "Action" },
     PaletteAction { id: "diag:sys", title: "Run Phone System Check", subtitle: "uname -a && uptime && free -h && df -h /data", tag: "Shell" },
     PaletteAction { id: "diag:ps", title: "Inspect Running Processes", subtitle: "ps -ef | head -n 25", tag: "Shell" },
     PaletteAction { id: "diag:logs", title: "Tail Harness Daemon Logs", subtitle: "tail -n 30 ~/.local/state/harness-daemon/daemon.log", tag: "Shell" },
+    PaletteAction { id: "prov:antigravity", title: "Switch Provider → Google Antigravity (OAuth)", subtitle: "Use Google Antigravity via agy CLI on Pixel 7 Pro", tag: "Provider" },
     PaletteAction { id: "prov:anthropic", title: "Switch Provider → Anthropic (Claude)", subtitle: "Use Anthropic Messages SSE streaming", tag: "Provider" },
     PaletteAction { id: "prov:openai", title: "Switch Provider → OpenAI / Compatible", subtitle: "Use OpenAI / OpenRouter / Ollama SSE", tag: "Provider" },
     PaletteAction { id: "prov:gemini", title: "Switch Provider → Google Gemini", subtitle: "Use Google Gemini SSE streaming", tag: "Provider" },
@@ -59,7 +61,13 @@ pub fn CommandPalette() -> impl IntoView {
                 state.view.set(WorkspaceView::Telemetry);
             }
             "toggle:sidebar" => state.sidebar_open.update(|v| *v = !*v),
+            "auth:antigravity" => {
+                state.refresh_antigravity_auth();
+                state.refresh_settings();
+                state.settings_open.set(true);
+            }
             "open:settings" => {
+                state.refresh_antigravity_auth();
                 state.refresh_settings();
                 state.settings_open.set(true);
             }
@@ -79,6 +87,7 @@ pub fn CommandPalette() -> impl IntoView {
                 state.view.set(WorkspaceView::MissionControl);
                 state.launch_shell("tail -n 30 ~/.local/state/harness-daemon/daemon.log".to_string());
             }
+            "prov:antigravity" => state.composer_provider.set("antigravity".to_string()),
             "prov:anthropic" => state.composer_provider.set("anthropic".to_string()),
             "prov:openai" => state.composer_provider.set("openai".to_string()),
             "prov:gemini" => state.composer_provider.set("gemini".to_string()),

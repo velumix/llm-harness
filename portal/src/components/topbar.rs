@@ -120,6 +120,40 @@ pub fn TopBar() -> impl IntoView {
                 />
 
                 <button
+                    on:click=move |_| {
+                        state.refresh_antigravity_auth();
+                        state.refresh_settings();
+                        state.settings_open.set(true);
+                    }
+                    title="Google Antigravity OAuth"
+                    class=move || {
+                        let base = "flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium cursor-pointer transition shrink-0";
+                        if state.antigravity_auth.get().signed_in {
+                            format!("{base} border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300")
+                        } else {
+                            format!("{base} border-sky-500/45 bg-sky-500/15 hover:bg-sky-500/25 text-sky-300")
+                        }
+                    }
+                >
+                    <span class=move || {
+                        if state.antigravity_auth.get().signed_in {
+                            "w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
+                        } else {
+                            "w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0"
+                        }
+                    }></span>
+                    <span>
+                        {move || {
+                            if state.antigravity_auth.get().signed_in {
+                                "Antigravity ✓"
+                            } else {
+                                "Sign in: Google"
+                            }
+                        }}
+                    </span>
+                </button>
+
+                <button
                     on:click=move |_| state.palette_open.set(true)
                     title="Command Palette (Ctrl+K)"
                     class="flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#141b26] hover:bg-[#1b2433] border border-[#232f42] text-[11px] text-slate-300 cursor-pointer transition"
@@ -141,6 +175,7 @@ pub fn TopBar() -> impl IntoView {
 
                 <button
                     on:click=move |_| {
+                        state.refresh_antigravity_auth();
                         state.refresh_settings();
                         state.settings_open.set(true);
                     }

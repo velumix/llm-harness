@@ -74,6 +74,24 @@ pub struct SystemStats {
 }
 
 #[derive(Clone, Default, Deserialize)]
+pub struct AntigravityAuthStatus {
+    #[serde(default)]
+    pub installed: bool,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub signed_in: bool,
+    #[serde(default)]
+    pub status_text: String,
+    #[serde(default)]
+    pub login_pending: bool,
+    #[serde(default)]
+    pub auth_url: String,
+    #[serde(default)]
+    pub models: Vec<String>,
+}
+
+#[derive(Clone, Default, Deserialize)]
 pub struct PublicSettings {
     #[serde(default)]
     pub default_provider: String,

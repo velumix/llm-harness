@@ -1,6 +1,6 @@
 use crate::types::{
-    CreateRunBody, HealthResp, PublicSettings, Run, SettingsPatch, SystemStats, DEFAULT_BASE_URL,
-    STORAGE_KEY_URL,
+    AntigravityAuthStatus, CreateRunBody, HealthResp, PublicSettings, Run, SettingsPatch,
+    SystemStats, DEFAULT_BASE_URL, STORAGE_KEY_URL,
 };
 use serde::de::DeserializeOwned;
 use wasm_bindgen::{JsCast, JsValue};
@@ -126,6 +126,31 @@ pub async fn get_settings(base: &str) -> Result<PublicSettings, String> {
 pub async fn put_settings(base: &str, patch: SettingsPatch) -> Result<PublicSettings, String> {
     let payload = serde_json::to_string(&patch).map_err(|e| e.to_string())?;
     fetch_json("PUT", &format!("{base}/api/settings"), Some(payload)).await
+}
+
+pub async fn get_antigravity_status(base: &str) -> Result<AntigravityAuthStatus, String> {
+    fetch_json("GET", &format!("{base}/api/auth/antigravity/status"), None).await
+}
+
+pub async fn start_antigravity_login(base: &str) -> Result<AntigravityAuthStatus, String> {
+    fetch_json("POST", &format!("{base}/api/auth/antigravity/start"), None).await
+}
+
+pub async fn complete_antigravity_login(
+    base: &str,
+    code: &str,
+) -> Result<AntigravityAuthStatus, String> {
+    let payload = serde_json::json!({ "code": code }).to_string();
+    fetch_json(
+        "POST",
+        &format!("{base}/api/auth/antigravity/complete"),
+        Some(payload),
+    )
+    .await
+}
+
+pub async fn logout_antigravity(base: &str) -> Result<AntigravityAuthStatus, String> {
+    fetch_json("POST", &format!("{base}/api/auth/antigravity/logout"), None).await
 }
 
 pub fn copy_to_clipboard(text: &str) {

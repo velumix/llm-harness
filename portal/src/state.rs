@@ -1,7 +1,7 @@
 use crate::api;
 use crate::types::{
-    CreateRunBody, HealthResp, PublicSettings, Run, StatusFilter, StreamEvent, SystemStats,
-    TerminalLine, WorkspaceView, short_time,
+    AntigravityAuthStatus, CreateRunBody, HealthResp, PublicSettings, Run, StatusFilter,
+    StreamEvent, SystemStats, TerminalLine, WorkspaceView, short_time,
 };
 use leptos::prelude::*;
 use std::cell::RefCell;
@@ -26,6 +26,7 @@ pub struct AppState {
     pub health_err: RwSignal<Option<String>>,
     pub stats: RwSignal<SystemStats>,
     pub settings: RwSignal<PublicSettings>,
+    pub antigravity_auth: RwSignal<AntigravityAuthStatus>,
 
     pub runs: RwSignal<Vec<Run>>,
     pub search_query: RwSignal<String>,
@@ -58,6 +59,7 @@ impl AppState {
             health_err: RwSignal::new(None),
             stats: RwSignal::new(SystemStats::default()),
             settings: RwSignal::new(PublicSettings::default()),
+            antigravity_auth: RwSignal::new(AntigravityAuthStatus::default()),
 
             runs: RwSignal::new(Vec::new()),
             search_query: RwSignal::new(String::new()),
@@ -113,6 +115,20 @@ impl AppState {
         self.refresh_telemetry();
         self.refresh_runs();
         self.refresh_settings();
+        self.refresh_antigravity_auth();
+    }
+
+    pub fn refresh_antigravity_auth(&self) {
+        let this = *self;
+        let base = this.base_url.get_untracked();
+        spawn_local(async move {
+            if let Ok(st) = api::get_antigravity_status(&base).await {
+                if st.signed_in && this.composer_provider.get_untracked() == "echo" {
+                    this.composer_provider.set("antigravity".to_string());
+                }
+                this.antigravity_auth.set(st);
+            }
+        });
     }
 
     pub fn refresh_health(&self) {
