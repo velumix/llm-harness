@@ -1,15 +1,11 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
-	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -33,14 +29,15 @@ const (
 )
 
 type StreamEvent struct {
-	Type   string    `json:"type"` // "log" | "status"
-	RunID  string    `json:"run_id"`
-	Seq    int64     `json:"seq,omitempty"`
-	TS     time.Time `json:"ts"`
-	Stream string    `json:"stream,omitempty"`
-	Line   string    `json:"line,omitempty"`
-	Status string    `json:"status,omitempty"`
-	Error  string    `json:"error,omitempty"`
+	Type       string    `json:"type"` // "log" | "status"
+	RunID      string    `json:"run_id"`
+	Seq        int64     `json:"seq,omitempty"`
+	TS         time.Time `json:"ts"`
+	Stream     string    `json:"stream,omitempty"`
+	Line       string    `json:"line,omitempty"`
+	Status     string    `json:"status,omitempty"`
+	Error      string    `json:"error,omitempty"`
+	DurationMs int64     `json:"duration_ms,omitempty"`
 }
 
 type LogBroker struct {
@@ -53,7 +50,7 @@ func NewLogBroker() *LogBroker {
 }
 
 func (b *LogBroker) Subscribe(runID string) (chan StreamEvent, func()) {
-	ch := make(chan StreamEvent, 128)
+	ch := make(chan StreamEvent, 256)
 	b.mu.Lock()
 	if b.subs[runID] == nil {
 		b.subs[runID] = make(map[chan StreamEvent]struct{})
@@ -81,7 +78,6 @@ func (b *LogBroker) Publish(ev StreamEvent) {
 		select {
 		case ch <- ev:
 		default:
-			// Slow consumer: drop oldest behavior avoided; client can re-sync from SQLite
 		}
 	}
 }
@@ -90,8 +86,41 @@ type App struct {
 	store          *Store
 	broker         *LogBroker
 	hostname       string
+	startedAt      time.Time
 	allowedOrigins map[string]bool
 	originPatterns []string
+
+	activeMu sync.Mutex
+	active   map[string]context.CancelFunc
+}
+
+func (a *App) registerActive(runID string, cancel context.CancelFunc) {
+	a.activeMu.Lock()
+	a.active[runID] = cancel
+	a.activeMu.Unlock()
+}
+
+func (a *App) unregisterActive(runID string) {
+	a.activeMu.Lock()
+	delete(a.active, runID)
+	a.activeMu.Unlock()
+}
+
+func (a *App) cancelActive(runID string) bool {
+	a.activeMu.Lock()
+	cancel, ok := a.active[runID]
+	a.activeMu.Unlock()
+	if ok && cancel != nil {
+		cancel()
+		return true
+	}
+	return false
+}
+
+func (a *App) activeCount() int {
+	a.activeMu.Lock()
+	defer a.activeMu.Unlock()
+	return len(a.active)
 }
 
 func (a *App) emitLog(runID, stream, line string) {
@@ -123,95 +152,18 @@ func (a *App) setStatus(runID, status, errMsg string) {
 	})
 }
 
-func (a *App) executeRun(run Run) {
-	a.setStatus(run.ID, "running", "")
-	a.emitLog(run.ID, "system", fmt.Sprintf("Run %s started on %s", run.ID, a.hostname))
-
-	if strings.HasPrefix(run.Prompt, "/sh ") {
-		cmdStr := strings.TrimSpace(strings.TrimPrefix(run.Prompt, "/sh "))
-		a.runShellCommand(run.ID, cmdStr)
-		return
+func (a *App) finishRun(runID, status, output, errMsg string, durationMs int64) {
+	if err := a.store.FinishRun(runID, status, output, errMsg, durationMs); err != nil {
+		log.Printf("finish run error (%s): %v", runID, err)
 	}
-
-	// Default harness workflow placeholder (ready to plug in LLM API / agent CLI)
-	steps := []string{
-		fmt.Sprintf("Received prompt (%d chars): %q", len(run.Prompt), truncate(run.Prompt, 120)),
-		"Loaded SQLite run context on Pixel 7 Pro ARM64 daemon",
-		"Streaming live tokens over Tailscale WSS...",
-		"Tip: prefix a prompt with `/sh <command>` to stream live shell output from the phone",
-		"Run completed cleanly.",
-	}
-	for _, line := range steps {
-		time.Sleep(220 * time.Millisecond)
-		a.emitLog(run.ID, "stdout", line)
-	}
-	a.setStatus(run.ID, "done", "")
-}
-
-func (a *App) runShellCommand(runID, cmdStr string) {
-	if cmdStr == "" {
-		a.emitLog(runID, "stderr", "empty shell command")
-		a.setStatus(runID, "failed", "empty shell command")
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-
-	shell := "/data/data/com.termux/files/usr/bin/bash"
-	if _, err := os.Stat(shell); err != nil {
-		shell = "sh"
-	}
-	a.emitLog(runID, "system", fmt.Sprintf("$ %s", cmdStr))
-
-	cmd := exec.CommandContext(ctx, shell, "-c", cmdStr)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		a.emitLog(runID, "stderr", err.Error())
-		a.setStatus(runID, "failed", err.Error())
-		return
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		a.emitLog(runID, "stderr", err.Error())
-		a.setStatus(runID, "failed", err.Error())
-		return
-	}
-
-	if err := cmd.Start(); err != nil {
-		a.emitLog(runID, "stderr", err.Error())
-		a.setStatus(runID, "failed", err.Error())
-		return
-	}
-
-	var wg sync.WaitGroup
-	streamPipe := func(streamName string, r io.Reader) {
-		defer wg.Done()
-		sc := bufio.NewScanner(r)
-		sc.Buffer(make([]byte, 0, 64*1024), 512*1024)
-		for sc.Scan() {
-			a.emitLog(runID, streamName, sc.Text())
-		}
-	}
-	wg.Add(2)
-	go streamPipe("stdout", stdout)
-	go streamPipe("stderr", stderr)
-	wg.Wait()
-
-	if err := cmd.Wait(); err != nil {
-		msg := err.Error()
-		a.emitLog(runID, "system", fmt.Sprintf("Command exited with error: %s", msg))
-		a.setStatus(runID, "failed", msg)
-		return
-	}
-	a.emitLog(runID, "system", "Command exited with code 0")
-	a.setStatus(runID, "done", "")
-}
-
-func truncate(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	return s[:max] + "..."
+	a.broker.Publish(StreamEvent{
+		Type:       "status",
+		RunID:      runID,
+		TS:         time.Now().UTC(),
+		Status:     status,
+		Error:      errMsg,
+		DurationMs: durationMs,
+	})
 }
 
 func main() {
@@ -246,8 +198,10 @@ func main() {
 		store:          store,
 		broker:         NewLogBroker(),
 		hostname:       hostname,
+		startedAt:      time.Now(),
 		allowedOrigins: allowedOrigins,
 		originPatterns: originPatterns,
+		active:         make(map[string]context.CancelFunc),
 	}
 
 	s := &tsnet.Server{
@@ -275,9 +229,20 @@ func main() {
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		user, _ := r.Context().Value(userCtxKey).(string)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"service":   hostname,
-			"user":      user,
-			"endpoints": []string{"GET /api/health", "GET /api/runs", "POST /api/runs", "GET /api/runs/{id}", "DELETE /api/runs/{id}", "GET /api/runs/{id}/ws"},
+			"service": hostname,
+			"user":    user,
+			"endpoints": []string{
+				"GET /api/health",
+				"GET /api/system",
+				"GET /api/settings",
+				"PUT /api/settings",
+				"GET /api/runs",
+				"POST /api/runs",
+				"GET /api/runs/{id}",
+				"POST /api/runs/{id}/cancel",
+				"DELETE /api/runs/{id}",
+				"GET /api/runs/{id}/ws",
+			},
 		})
 	})
 
@@ -285,16 +250,45 @@ func main() {
 		user, _ := r.Context().Value(userCtxKey).(string)
 		count, err := app.store.CountRuns()
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":        err == nil,
-			"user":      user,
-			"service":   hostname,
-			"db_ok":     err == nil,
-			"run_count": count,
+			"ok":          err == nil,
+			"user":        user,
+			"service":     hostname,
+			"db_ok":       err == nil,
+			"run_count":   count,
+			"active_runs": app.activeCount(),
 		})
 	})
 
+	mux.HandleFunc("GET /api/system", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, app.collectSystemStats())
+	})
+
+	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {
+		pub, err := app.store.GetPublicSettings()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, pub)
+	})
+
+	mux.HandleFunc("PUT /api/settings", func(w http.ResponseWriter, r *http.Request) {
+		var patch SettingsPatch
+		if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
+			return
+		}
+		if err := app.store.PatchSettings(patch); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		pub, _ := app.store.GetPublicSettings()
+		writeJSON(w, http.StatusOK, pub)
+	})
+
 	mux.HandleFunc("GET /api/runs", func(w http.ResponseWriter, r *http.Request) {
-		list, err := app.store.ListRuns(100)
+		q := r.URL.Query().Get("q")
+		list, err := app.store.ListRuns(100, q)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
@@ -304,18 +298,48 @@ func main() {
 
 	mux.HandleFunc("POST /api/runs", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Prompt string `json:"prompt"`
+			Prompt   string `json:"prompt"`
+			Mode     string `json:"mode"`
+			Provider string `json:"provider"`
+			Model    string `json:"model"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Prompt) == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "prompt is required"})
 			return
 		}
 
+		prompt := strings.TrimSpace(body.Prompt)
+		mode := strings.ToLower(strings.TrimSpace(body.Mode))
+		provider := strings.ToLower(strings.TrimSpace(body.Provider))
+		model := strings.TrimSpace(body.Model)
+
+		if strings.HasPrefix(prompt, "/sh ") {
+			mode = "shell"
+		}
+		if mode == "" {
+			mode = "llm"
+		}
+		if mode == "shell" {
+			provider = "shell"
+			model = "termux-bash"
+		} else {
+			cfg, _ := app.store.GetSettings()
+			if provider == "" {
+				provider = cfg.DefaultProvider
+			}
+			if model == "" {
+				model = defaultModelForProvider(provider, cfg.DefaultModel)
+			}
+		}
+
 		now := time.Now().UTC()
 		run := Run{
 			ID:        now.Format("20060102T150405.000Z"),
+			Mode:      mode,
+			Provider:  provider,
+			Model:     model,
 			Status:    "queued",
-			Prompt:    strings.TrimSpace(body.Prompt),
+			Prompt:    prompt,
 			CreatedAt: now,
 			UpdatedAt: now,
 		}
@@ -324,7 +348,10 @@ func main() {
 			return
 		}
 
-		go app.executeRun(run)
+		runCtx, cancel := context.WithCancel(context.Background())
+		app.registerActive(run.ID, cancel)
+		go app.executeRun(runCtx, run)
+
 		writeJSON(w, http.StatusAccepted, run)
 	})
 
@@ -350,8 +377,15 @@ func main() {
 		})
 	})
 
+	mux.HandleFunc("POST /api/runs/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		cancelled := app.cancelActive(id)
+		writeJSON(w, http.StatusOK, map[string]any{"id": id, "cancelled": cancelled})
+	})
+
 	mux.HandleFunc("DELETE /api/runs/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
+		app.cancelActive(id)
 		deleted, err := app.store.DeleteRun(id)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -395,7 +429,6 @@ func (a *App) handleRunWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Subscribe BEFORE replaying SQLite logs so no lines are missed in the gap.
 	subCh, unsubscribe := a.broker.Subscribe(id)
 	defer unsubscribe()
 
@@ -410,7 +443,6 @@ func (a *App) handleRunWS(w http.ResponseWriter, r *http.Request) {
 
 	ctx := conn.CloseRead(r.Context())
 
-	// 1. Replay persisted history from SQLite
 	history, err := a.store.ListLogs(id, 0)
 	if err != nil {
 		return
@@ -431,24 +463,23 @@ func (a *App) handleRunWS(w http.ResponseWriter, r *http.Request) {
 		lastSeq = entry.Seq
 	}
 
-	// Re-check current status after history replay
 	if cur, err := a.store.GetRun(id); err == nil && cur != nil {
 		if err := wsjson.Write(ctx, conn, StreamEvent{
-			Type:   "status",
-			RunID:  cur.ID,
-			TS:     cur.UpdatedAt,
-			Status: cur.Status,
-			Error:  cur.Error,
+			Type:       "status",
+			RunID:      cur.ID,
+			TS:         cur.UpdatedAt,
+			Status:     cur.Status,
+			Error:      cur.Error,
+			DurationMs: cur.DurationMs,
 		}); err != nil {
 			return
 		}
-		if cur.Status == "done" || cur.Status == "failed" {
+		if isTerminal(cur.Status) {
 			_ = conn.Close(websocket.StatusNormalClosure, "run finished")
 			return
 		}
 	}
 
-	// 2. Stream live events until finished or client disconnects
 	pingTicker := time.NewTicker(20 * time.Second)
 	defer pingTicker.Stop()
 
@@ -470,12 +501,16 @@ func (a *App) handleRunWS(w http.ResponseWriter, r *http.Request) {
 			if err := wsjson.Write(ctx, conn, ev); err != nil {
 				return
 			}
-			if ev.Type == "status" && (ev.Status == "done" || ev.Status == "failed") {
+			if ev.Type == "status" && isTerminal(ev.Status) {
 				_ = conn.Close(websocket.StatusNormalClosure, "run finished")
 				return
 			}
 		}
 	}
+}
+
+func isTerminal(status string) bool {
+	return status == "done" || status == "failed" || status == "cancelled"
 }
 
 func buildAllowedOrigins(envVal string) (map[string]bool, []string) {
@@ -507,7 +542,7 @@ func withCORS(allowedOrigins map[string]bool, next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", defaultAllowedOrigin)
 		}
 		w.Header().Set("Vary", "Origin")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
