@@ -1,7 +1,7 @@
 use crate::api;
 use crate::types::{
-    AntigravityAuthStatus, CreateRunBody, HealthResp, PublicSettings, Run, StatusFilter,
-    StreamEvent, SystemStats, TerminalLine, WorkspaceView, short_time,
+    AntigravityAuthStatus, CreateRunBody, HealthResp, PluginsListResponse, PublicSettings, Run,
+    StatusFilter, StreamEvent, SystemStats, TerminalLine, WorkspaceView, short_time,
 };
 use leptos::prelude::*;
 use std::cell::RefCell;
@@ -43,6 +43,7 @@ pub struct AppState {
     pub stats: RwSignal<SystemStats>,
     pub settings: RwSignal<PublicSettings>,
     pub antigravity_auth: RwSignal<AntigravityAuthStatus>,
+    pub plugins_info: RwSignal<PluginsListResponse>,
 
     pub runs: RwSignal<Vec<Run>>,
     pub search_query: RwSignal<String>,
@@ -79,6 +80,7 @@ impl AppState {
             stats: RwSignal::new(SystemStats::default()),
             settings: RwSignal::new(PublicSettings::default()),
             antigravity_auth: RwSignal::new(AntigravityAuthStatus::default()),
+            plugins_info: RwSignal::new(PluginsListResponse::default()),
 
             runs: RwSignal::new(Vec::new()),
             search_query: RwSignal::new(String::new()),
@@ -135,6 +137,41 @@ impl AppState {
         self.refresh_runs();
         self.refresh_settings();
         self.refresh_antigravity_auth();
+        self.refresh_plugins();
+    }
+
+    pub fn refresh_plugins(&self) {
+        let this = *self;
+        let base = this.base_url.get_untracked();
+        spawn_local(async move {
+            if let Ok(info) = api::list_plugins(&base).await {
+                this.plugins_info.set(info);
+            }
+        });
+    }
+
+    pub fn launch_plugin(
+        &self,
+        name: String,
+        args: serde_json::Map<String, serde_json::Value>,
+    ) {
+        let this = *self;
+        let base = this.base_url.get_untracked();
+        spawn_local(async move {
+            match api::run_plugin(&base, &name, &args).await {
+                Ok(run) => {
+                    this.open_run_stream(run.id.clone());
+                    this.view.set(WorkspaceView::MissionControl);
+                    this.refresh_runs();
+                    this.refresh_telemetry();
+                    this.refresh_health();
+                    this.notify(format!("Running Python plugin: {name}"));
+                }
+                Err(e) => {
+                    this.notify(format!("Plugin failed: {e}"));
+                }
+            }
+        });
     }
 
     pub fn refresh_antigravity_auth(&self) {

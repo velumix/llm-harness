@@ -8,6 +8,7 @@ pub enum WorkspaceView {
     MissionControl, // Split LLM Scratchpad + Live Terminal + Queue Sidebar
     ScratchpadOnly, // Full-height LLM Scratchpad
     TerminalOnly,   // Full-height Termux Terminal
+    Plugins,        // Python Plugin Studio (run forms + live editor)
     Telemetry,      // Full Pixel 7 Pro hardware & daemon diagnostics
 }
 
@@ -93,6 +94,58 @@ pub struct AntigravityAuthStatus {
     pub callback_port: u16,
     #[serde(default)]
     pub models: Vec<String>,
+}
+
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginArg {
+    pub name: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub r#type: String,
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default)]
+    pub default: String,
+    #[serde(default)]
+    pub placeholder: String,
+}
+
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginManifest {
+    pub name: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub entrypoint: String,
+    #[serde(default)]
+    pub output_mode: String,
+    #[serde(default)]
+    pub args: Vec<PluginArg>,
+    #[serde(default)]
+    pub has_venv: bool,
+}
+
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginDetail {
+    pub manifest: PluginManifest,
+    pub code: String,
+}
+
+#[derive(Clone, Default, Deserialize)]
+pub struct PluginsListResponse {
+    #[serde(default)]
+    pub python_installed: bool,
+    #[serde(default)]
+    pub python_version: String,
+    #[serde(default)]
+    pub plugins_dir: String,
+    #[serde(default)]
+    pub plugins: Vec<PluginManifest>,
 }
 
 #[derive(Clone, Default, Deserialize)]

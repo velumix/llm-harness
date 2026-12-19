@@ -6,7 +6,7 @@ mod state;
 mod types;
 
 use components::{
-    auth_modal::AuthModal, palette::CommandPalette, rail::ActivityRail,
+    auth_modal::AuthModal, palette::CommandPalette, plugins::PluginsPane, rail::ActivityRail,
     scratchpad::ScratchpadPane, settings::SettingsDrawer, sidebar::JobSidebar,
     telemetry::TelemetryPane, terminal::TerminalPane, topbar::TopBar,
 };
@@ -79,6 +79,9 @@ fn App() -> impl IntoView {
                         }.into_any(),
                         WorkspaceView::TerminalOnly => view! {
                             <TerminalPane full_height=true />
+                        }.into_any(),
+                        WorkspaceView::Plugins => view! {
+                            <PluginsPane />
                         }.into_any(),
                         WorkspaceView::Telemetry => view! {
                             <TelemetryPane />

@@ -1,6 +1,6 @@
 use crate::types::{
-    AntigravityAuthStatus, CreateRunBody, HealthResp, PublicSettings, Run, SettingsPatch,
-    SystemStats, DEFAULT_BASE_URL, STORAGE_KEY_URL,
+    AntigravityAuthStatus, CreateRunBody, HealthResp, PluginDetail, PluginsListResponse,
+    PublicSettings, Run, SettingsPatch, SystemStats, DEFAULT_BASE_URL, STORAGE_KEY_URL,
 };
 use serde::de::DeserializeOwned;
 use wasm_bindgen::{JsCast, JsValue};
@@ -173,6 +173,33 @@ pub async fn cancel_antigravity_login(base: &str) -> Result<AntigravityAuthStatu
 
 pub async fn logout_antigravity(base: &str) -> Result<AntigravityAuthStatus, String> {
     fetch_json("POST", &format!("{base}/api/auth/antigravity/logout"), None).await
+}
+
+pub async fn list_plugins(base: &str) -> Result<PluginsListResponse, String> {
+    fetch_json("GET", &format!("{base}/api/plugins"), None).await
+}
+
+pub async fn get_plugin(base: &str, name: &str) -> Result<PluginDetail, String> {
+    fetch_json("GET", &format!("{base}/api/plugins/{name}"), None).await
+}
+
+pub async fn save_plugin(base: &str, name: &str, detail: &PluginDetail) -> Result<PluginDetail, String> {
+    let payload = serde_json::to_string(detail).map_err(|e| e.to_string())?;
+    fetch_json("PUT", &format!("{base}/api/plugins/{name}"), Some(payload)).await
+}
+
+pub async fn delete_plugin(base: &str, name: &str) -> Result<(), String> {
+    let _ = fetch_raw("DELETE", &format!("{base}/api/plugins/{name}"), None).await?;
+    Ok(())
+}
+
+pub async fn run_plugin(
+    base: &str,
+    name: &str,
+    args: &serde_json::Map<String, serde_json::Value>,
+) -> Result<Run, String> {
+    let payload = serde_json::json!({ "args": args }).to_string();
+    fetch_json("POST", &format!("{base}/api/plugins/{name}/run"), Some(payload)).await
 }
 
 pub fn copy_to_clipboard(text: &str) {

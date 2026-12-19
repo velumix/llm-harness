@@ -1,5 +1,6 @@
 pub mod auth_modal;
 pub mod palette;
+pub mod plugins;
 pub mod rail;
 pub mod scratchpad;
 pub mod settings;

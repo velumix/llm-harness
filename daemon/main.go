@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -88,6 +89,7 @@ type App struct {
 	store          *Store
 	broker         *LogBroker
 	antigravity    *AntigravityAuthManager
+	plugins        *PluginManager
 	hostname       string
 	startedAt      time.Time
 	allowedOrigins map[string]bool
@@ -196,11 +198,17 @@ func main() {
 	}
 	defer store.Close()
 
+	pluginsDir := strings.TrimSpace(os.Getenv("HARNESS_PLUGINS_DIR"))
+	if pluginsDir == "" {
+		pluginsDir = filepath.Join(filepath.Dir(stateDir), "plugins")
+	}
+
 	allowedOrigins, originPatterns := buildAllowedOrigins(os.Getenv("ALLOWED_ORIGIN"))
 	app := &App{
 		store:          store,
 		broker:         NewLogBroker(),
 		antigravity:    NewAntigravityAuthManager(),
+		plugins:        NewPluginManager(pluginsDir),
 		hostname:       hostname,
 		startedAt:      time.Now(),
 		allowedOrigins: allowedOrigins,
@@ -270,6 +278,101 @@ func main() {
 
 	mux.HandleFunc("GET /api/system", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, app.collectSystemStats())
+	})
+
+	mux.HandleFunc("GET /api/plugins", func(w http.ResponseWriter, r *http.Request) {
+		res, err := app.plugins.List(r.Context())
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+
+	mux.HandleFunc("GET /api/plugins/{name}", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		detail, err := app.plugins.Get(name)
+		if err != nil {
+			if os.IsNotExist(err) {
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": "plugin not found"})
+				return
+			}
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, detail)
+	})
+
+	mux.HandleFunc("PUT /api/plugins/{name}", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		var detail PluginDetail
+		if err := json.NewDecoder(r.Body).Decode(&detail); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
+			return
+		}
+		saved, err := app.plugins.Save(name, detail)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, saved)
+	})
+
+	mux.HandleFunc("DELETE /api/plugins/{name}", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		deleted, err := app.plugins.Delete(name)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if !deleted {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "plugin not found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "name": name})
+	})
+
+	mux.HandleFunc("POST /api/plugins/{name}/run", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		m, err := app.plugins.readManifest(name)
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "plugin not found"})
+			return
+		}
+		var body struct {
+			Args map[string]any `json:"args"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
+			return
+		}
+
+		argsSummary, _ := json.Marshal(body.Args)
+		prompt := fmt.Sprintf("[plugin:%s] %s", name, string(argsSummary))
+		if len(body.Args) == 0 {
+			prompt = fmt.Sprintf("[plugin:%s] %s", name, m.Title)
+		}
+
+		now := time.Now().UTC()
+		run := Run{
+			ID:        now.Format("20060102T150405.000Z"),
+			Mode:      "plugin",
+			Provider:  "python",
+			Model:     name,
+			Status:    "queued",
+			Prompt:    prompt,
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		if err := app.store.CreateRun(run); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+
+		runCtx, cancel := context.WithCancel(context.Background())
+		app.registerActive(run.ID, cancel)
+		go app.executePluginRun(runCtx, run, name, body.Args)
+		writeJSON(w, http.StatusAccepted, run)
 	})
 
 	mux.HandleFunc("GET /api/auth/antigravity/status", func(w http.ResponseWriter, r *http.Request) {

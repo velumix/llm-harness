@@ -1,4 +1,6 @@
-use crate::icons::{IconActivity, IconCommand, IconLayout, IconSettings, IconSparkles, IconTerminal};
+use crate::icons::{
+    IconActivity, IconCommand, IconLayout, IconPuzzle, IconSettings, IconSparkles, IconTerminal,
+};
 use crate::state::AppState;
 use crate::types::WorkspaceView;
 use leptos::prelude::*;
@@ -49,6 +51,17 @@ pub fn ActivityRail() -> impl IntoView {
                     on:click=move |_| state.view.set(WorkspaceView::TerminalOnly)
                 >
                     <IconTerminal class="w-4 h-4" />
+                </button>
+
+                <button
+                    class=nav_btn(WorkspaceView::Plugins)
+                    title="Python Plugins Studio"
+                    on:click=move |_| {
+                        state.refresh_plugins();
+                        state.view.set(WorkspaceView::Plugins);
+                    }
+                >
+                    <IconPuzzle class="w-4 h-4" />
                 </button>
 
                 <button

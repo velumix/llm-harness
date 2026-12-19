@@ -15,6 +15,8 @@ const ACTIONS: &[PaletteAction] = &[
     PaletteAction { id: "view:mission", title: "Mission Control (Split View)", subtitle: "LLM Scratchpad + Termux Console + Job Queue", tag: "View" },
     PaletteAction { id: "view:scratchpad", title: "LLM Scratchpad Focus", subtitle: "Maximize prompt composer and Markdown output", tag: "View" },
     PaletteAction { id: "view:terminal", title: "Live Termux Terminal Focus", subtitle: "Maximize live WSS console and shell bar", tag: "View" },
+    PaletteAction { id: "view:plugins", title: "Python Plugins Studio", subtitle: "Run, edit, and create Python 3 plugins on Pixel 7 Pro", tag: "Plugins" },
+    PaletteAction { id: "plugin:sys-audit", title: "Run Plugin → Pixel 7 Pro Health Report", subtitle: "Execute Python sys-audit plugin live", tag: "Plugins" },
     PaletteAction { id: "view:telemetry", title: "Pixel 7 Pro Telemetry", subtitle: "Inspect RAM, /data disk, SQLite DB, and Go heap", tag: "View" },
     PaletteAction { id: "toggle:sidebar", title: "Toggle Job Queue Sidebar", subtitle: "Show or hide persisted SQLite run history", tag: "Layout" },
     PaletteAction { id: "auth:antigravity", title: "Sign in to Google Antigravity (OAuth)", subtitle: "One-click Google sign-in via Pixel 7 Pro or remote browser code", tag: "Auth" },
@@ -56,6 +58,13 @@ pub fn CommandPalette() -> impl IntoView {
             "view:mission" => state.view.set(WorkspaceView::MissionControl),
             "view:scratchpad" => state.view.set(WorkspaceView::ScratchpadOnly),
             "view:terminal" => state.view.set(WorkspaceView::TerminalOnly),
+            "view:plugins" => {
+                state.refresh_plugins();
+                state.view.set(WorkspaceView::Plugins);
+            }
+            "plugin:sys-audit" => {
+                state.launch_plugin("sys-audit".to_string(), serde_json::Map::new());
+            }
             "view:telemetry" => {
                 state.refresh_telemetry();
                 state.view.set(WorkspaceView::Telemetry);
