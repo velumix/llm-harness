@@ -1,0 +1,761 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import * as api from "./api";
+import {
+  EMPTY_AUTH_STATUS,
+  EMPTY_PLUGINS_LIST,
+  EMPTY_SETTINGS,
+  EMPTY_SYSTEM_STATS,
+  shortTime,
+  type AntigravityAuthStatus,
+  type HealthResp,
+  type PluginsListResponse,
+  type PublicSettings,
+  type Run,
+  type StatusFilter,
+  type StreamEvent,
+  type SystemStats,
+  type TerminalLine,
+  type WorkspaceView,
+} from "./types";
+
+export interface AppContextValue {
+  baseUrl: string;
+  setBaseUrl: (url: string) => void;
+  view: WorkspaceView;
+  setView: (view: WorkspaceView) => void;
+  sidebarOpen: boolean;
+  setSidebarOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  settingsOpen: boolean;
+  setSettingsOpen: (open: boolean) => void;
+  paletteOpen: boolean;
+  setPaletteOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  authModalOpen: boolean;
+  setAuthModalOpen: (open: boolean) => void;
+  authModalBusy: boolean;
+  authModalError: string | null;
+  setAuthModalError: (err: string | null) => void;
+
+  health: HealthResp | null;
+  healthErr: string | null;
+  stats: SystemStats;
+  settings: PublicSettings;
+  setSettings: React.Dispatch<React.SetStateAction<PublicSettings>>;
+  antigravityAuth: AntigravityAuthStatus;
+  setAntigravityAuth: React.Dispatch<React.SetStateAction<AntigravityAuthStatus>>;
+  pluginsInfo: PluginsListResponse;
+
+  runs: Run[];
+  searchQuery: string;
+  setSearchQuery: (q: string) => void;
+  statusFilter: StatusFilter;
+  setStatusFilter: (f: StatusFilter) => void;
+  selectedRunId: string | null;
+  selectedRun: Run | null;
+  isSelectedActive: boolean;
+
+  wsStatus: string;
+  wsDurationMs: number;
+  streamOutput: string;
+  terminalLines: TerminalLine[];
+  clearTerminalLines: () => void;
+
+  composerProvider: string;
+  setComposerProvider: (p: string) => void;
+  composerModel: string;
+  setComposerModel: (m: string) => void;
+  composerPrompt: string;
+  setComposerPrompt: (p: string) => void;
+  terminalCmd: string;
+  setTerminalCmd: (c: string) => void;
+
+  toast: string | null;
+  notify: (msg: string) => void;
+
+  syncAll: (overrideBase?: string) => void;
+  refreshHealth: (overrideBase?: string) => Promise<void>;
+  refreshTelemetry: (overrideBase?: string) => Promise<void>;
+  refreshSettings: (overrideBase?: string) => Promise<void>;
+  refreshRuns: (overrideQuery?: string, overrideBase?: string) => Promise<void>;
+  refreshAntigravityAuth: (overrideBase?: string) => Promise<void>;
+  refreshPlugins: (overrideBase?: string) => Promise<void>;
+
+  openRunStream: (runId: string) => void;
+  launchRun: (mode: string, provider: string, model: string, prompt: string) => Promise<void>;
+  launchShell: (cmd: string) => Promise<void>;
+  launchPlugin: (
+    name: string,
+    args: Record<string, string | number | boolean>,
+  ) => Promise<void>;
+  cancelSelected: () => Promise<void>;
+  deleteRun: (id: string) => Promise<void>;
+
+  startOneClickGoogleLogin: () => Promise<void>;
+  startGoogleCodeLogin: () => Promise<void>;
+  finishGoogleSignIn: () => void;
+  cancelGoogleLogin: () => Promise<void>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [baseUrl, setBaseUrlState] = useState<string>(() => api.loadSavedBaseUrl());
+  const baseUrlRef = useRef(baseUrl);
+  baseUrlRef.current = baseUrl;
+
+  const [view, setView] = useState<WorkspaceView>("mission_control");
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 768 : true,
+  );
+  const [settingsOpen, setSettingsOpenState] = useState(false);
+  const settingsOpenRef = useRef(false);
+  const [paletteOpen, setPaletteOpenState] = useState(false);
+  const paletteOpenRef = useRef(false);
+  const [authModalOpen, setAuthModalOpenState] = useState(false);
+  const authModalOpenRef = useRef(false);
+
+  const [authModalBusy, setAuthModalBusy] = useState(false);
+  const [authModalError, setAuthModalError] = useState<string | null>(null);
+
+  const [health, setHealth] = useState<HealthResp | null>(null);
+  const [healthErr, setHealthErr] = useState<string | null>(null);
+  const [stats, setStats] = useState<SystemStats>(EMPTY_SYSTEM_STATS);
+  const [settings, setSettings] = useState<PublicSettings>(EMPTY_SETTINGS);
+  const [antigravityAuth, setAntigravityAuth] =
+    useState<AntigravityAuthStatus>(EMPTY_AUTH_STATUS);
+  const authModeRef = useRef(antigravityAuth.mode);
+  authModeRef.current = antigravityAuth.mode;
+
+  const [pluginsInfo, setPluginsInfo] = useState<PluginsListResponse>(EMPTY_PLUGINS_LIST);
+
+  const [runs, setRuns] = useState<Run[]>([]);
+  const [searchQuery, setSearchQueryState] = useState("");
+  const searchQueryRef = useRef("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const selectedRunIdRef = useRef<string | null>(null);
+  selectedRunIdRef.current = selectedRunId;
+
+  const [wsStatus, setWsStatus] = useState("idle");
+  const wsStatusRef = useRef("idle");
+  wsStatusRef.current = wsStatus;
+  const [wsDurationMs, setWsDurationMs] = useState(0);
+  const [streamOutput, setStreamOutput] = useState("");
+  const [terminalLines, setTerminalLines] = useState<TerminalLine[]>([]);
+
+  const [composerProvider, setComposerProvider] = useState("echo");
+  const composerProviderRef = useRef("echo");
+  composerProviderRef.current = composerProvider;
+  const [composerModel, setComposerModel] = useState("");
+  const [composerPrompt, setComposerPrompt] = useState("");
+  const [terminalCmd, setTerminalCmd] = useState("");
+
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const activeWsRef = useRef<WebSocket | null>(null);
+  const authPollGenRef = useRef(0);
+  const authPollTimerRef = useRef<number | null>(null);
+  const nextUidRef = useRef(1);
+
+  const nextUid = useCallback(() => nextUidRef.current++, []);
+
+  const updateWsStatus = useCallback((next: string) => {
+    wsStatusRef.current = next;
+    setWsStatus(next);
+  }, []);
+
+  const setBaseUrl = useCallback((url: string) => {
+    const cleaned = api.cleanBaseUrl(url);
+    baseUrlRef.current = cleaned;
+    setBaseUrlState(cleaned);
+  }, []);
+
+  const setSettingsOpen = useCallback((open: boolean) => {
+    settingsOpenRef.current = open;
+    setSettingsOpenState(open);
+  }, []);
+
+  const setPaletteOpen = useCallback<React.Dispatch<React.SetStateAction<boolean>>>(
+    (next) => {
+      setPaletteOpenState((prev) => {
+        const resolved = typeof next === "function" ? next(prev) : next;
+        paletteOpenRef.current = resolved;
+        return resolved;
+      });
+    },
+    [],
+  );
+
+  const setAuthModalOpen = useCallback((open: boolean) => {
+    authModalOpenRef.current = open;
+    setAuthModalOpenState(open);
+    if (!open && authPollTimerRef.current !== null) {
+      window.clearTimeout(authPollTimerRef.current);
+      authPollTimerRef.current = null;
+    }
+  }, []);
+
+  const notify = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((cur) => (cur === msg ? null : cur));
+    }, 2600);
+  }, []);
+
+  const refreshHealth = useCallback(async (overrideBase?: string) => {
+    const base = overrideBase ?? baseUrlRef.current;
+    try {
+      const h = await api.getHealth(base);
+      setHealth(h);
+      setHealthErr(null);
+    } catch (err) {
+      setHealth(null);
+      setHealthErr(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
+  const refreshTelemetry = useCallback(async (overrideBase?: string) => {
+    const base = overrideBase ?? baseUrlRef.current;
+    try {
+      const s = await api.getSystem(base);
+      setStats(s);
+    } catch {
+      // keep last known telemetry
+    }
+  }, []);
+
+  const refreshSettings = useCallback(async (overrideBase?: string) => {
+    const base = overrideBase ?? baseUrlRef.current;
+    try {
+      const cfg = await api.getSettings(base);
+      setSettings(cfg);
+    } catch {
+      // ignore transient error
+    }
+  }, []);
+
+  const refreshPlugins = useCallback(async (overrideBase?: string) => {
+    const base = overrideBase ?? baseUrlRef.current;
+    try {
+      const info = await api.listPlugins(base);
+      setPluginsInfo(info);
+    } catch {
+      // ignore transient error
+    }
+  }, []);
+
+  const refreshAntigravityAuth = useCallback(async (overrideBase?: string) => {
+    const base = overrideBase ?? baseUrlRef.current;
+    try {
+      const st = await api.getAntigravityStatus(base);
+      if (st.signed_in && composerProviderRef.current === "echo") {
+        setComposerProvider("antigravity");
+      }
+      setAntigravityAuth(st);
+    } catch {
+      // ignore transient error
+    }
+  }, []);
+
+  const openRunStreamRef = useRef<(runId: string) => void>(() => {});
+
+  const refreshRuns = useCallback(
+    async (overrideQuery?: string, overrideBase?: string) => {
+      const base = overrideBase ?? baseUrlRef.current;
+      const q = overrideQuery ?? searchQueryRef.current;
+      try {
+        const list = await api.getRuns(base, q);
+        const hadSelection = selectedRunIdRef.current !== null;
+        setRuns(list);
+        if (!hadSelection && list.length > 0) {
+          openRunStreamRef.current(list[0].id);
+        }
+      } catch {
+        // ignore transient error
+      }
+    },
+    [],
+  );
+
+  const openRunStream = useCallback(
+    (runId: string) => {
+      if (activeWsRef.current) {
+        try {
+          activeWsRef.current.close();
+        } catch {
+          // ignore
+        }
+        activeWsRef.current = null;
+      }
+
+      selectedRunIdRef.current = runId;
+      setSelectedRunId(runId);
+      setStreamOutput("");
+      setTerminalLines([]);
+      setWsDurationMs(0);
+      updateWsStatus("connecting");
+
+      const wsUrl = api.wsUrlForRun(baseUrlRef.current, runId);
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(wsUrl);
+      } catch {
+        updateWsStatus("error");
+        return;
+      }
+      activeWsRef.current = ws;
+
+      ws.onopen = () => {
+        if (activeWsRef.current !== ws) return;
+        updateWsStatus("streaming");
+      };
+
+      ws.onmessage = (ev) => {
+        if (activeWsRef.current !== ws || typeof ev.data !== "string") return;
+        try {
+          const parsed = JSON.parse(ev.data) as StreamEvent;
+          if (parsed.type === "log") {
+            if (parsed.stream === "token") {
+              setStreamOutput((prev) => prev + (parsed.line ?? ""));
+            } else {
+              const lineUid = nextUid();
+              setTerminalLines((prev) => [
+                ...prev,
+                {
+                  uid: lineUid,
+                  seq: parsed.seq ?? prev.length,
+                  ts: shortTime(parsed.ts),
+                  stream: parsed.stream ?? "stdout",
+                  text: parsed.line ?? "",
+                },
+              ]);
+            }
+          } else if (parsed.type === "status") {
+            const nextStatus = parsed.status ?? "done";
+            updateWsStatus(nextStatus);
+            if (parsed.duration_ms && parsed.duration_ms > 0) {
+              setWsDurationMs(parsed.duration_ms);
+            }
+            if (parsed.error && nextStatus !== "cancelled") {
+              const errUid = nextUid();
+              setTerminalLines((prev) => [
+                ...prev,
+                {
+                  uid: errUid,
+                  seq: prev.length,
+                  ts: shortTime(parsed.ts),
+                  stream: "stderr",
+                  text: `Error: ${parsed.error}`,
+                },
+              ]);
+            }
+            void refreshRuns();
+            void refreshTelemetry();
+          }
+        } catch {
+          // ignore malformed frames
+        }
+      };
+
+      ws.onerror = () => {
+        if (activeWsRef.current !== ws) return;
+        updateWsStatus("error");
+      };
+
+      ws.onclose = (ev) => {
+        if (activeWsRef.current !== ws) return;
+        if (ev.code !== 1000) {
+          if (wsStatusRef.current === "streaming" || wsStatusRef.current === "connecting") {
+            updateWsStatus("closed");
+          }
+        }
+      };
+    },
+    [nextUid, refreshRuns, refreshTelemetry, updateWsStatus],
+  );
+  openRunStreamRef.current = openRunStream;
+
+  const setSearchQuery = useCallback(
+    (q: string) => {
+      searchQueryRef.current = q;
+      setSearchQueryState(q);
+      void refreshRuns(q);
+    },
+    [refreshRuns],
+  );
+
+  const syncAll = useCallback(
+    (overrideBase?: string) => {
+      const cleaned = api.saveBaseUrl(overrideBase ?? baseUrlRef.current);
+      baseUrlRef.current = cleaned;
+      setBaseUrlState(cleaned);
+      void refreshHealth(cleaned);
+      void refreshTelemetry(cleaned);
+      void refreshRuns(undefined, cleaned);
+      void refreshSettings(cleaned);
+      void refreshAntigravityAuth(cleaned);
+      void refreshPlugins(cleaned);
+    },
+    [
+      refreshAntigravityAuth,
+      refreshHealth,
+      refreshPlugins,
+      refreshRuns,
+      refreshSettings,
+      refreshTelemetry,
+    ],
+  );
+
+  const launchRun = useCallback(
+    async (mode: string, provider: string, model: string, prompt: string) => {
+      const trimmed = prompt.trim();
+      if (!trimmed) return;
+      try {
+        const run = await api.createRun(baseUrlRef.current, {
+          prompt: trimmed,
+          mode,
+          provider,
+          model,
+        });
+        openRunStream(run.id);
+        void refreshRuns();
+        void refreshTelemetry();
+        void refreshHealth();
+      } catch (err) {
+        notify(`Launch failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+    [notify, openRunStream, refreshHealth, refreshRuns, refreshTelemetry],
+  );
+
+  const launchShell = useCallback(
+    async (cmd: string) => {
+      const trimmed = cmd.trim();
+      if (!trimmed) return;
+      await launchRun("shell", "shell", "", trimmed);
+    },
+    [launchRun],
+  );
+
+  const launchPlugin = useCallback(
+    async (name: string, args: Record<string, string | number | boolean>) => {
+      try {
+        const run = await api.runPlugin(baseUrlRef.current, name, args);
+        openRunStream(run.id);
+        setView("mission_control");
+        void refreshRuns();
+        void refreshTelemetry();
+        void refreshHealth();
+        notify(`Running Python plugin: ${name}`);
+      } catch (err) {
+        notify(`Plugin failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+    [notify, openRunStream, refreshHealth, refreshRuns, refreshTelemetry],
+  );
+
+  const cancelSelected = useCallback(async () => {
+    const id = selectedRunIdRef.current;
+    if (!id) return;
+    try {
+      await api.cancelRun(baseUrlRef.current, id);
+      notify("Cancellation signal sent");
+      void refreshRuns();
+      void refreshTelemetry();
+    } catch (err) {
+      notify(`Cancel failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [notify, refreshRuns, refreshTelemetry]);
+
+  const deleteRun = useCallback(
+    async (id: string) => {
+      const wasSelected = selectedRunIdRef.current === id;
+      try {
+        await api.deleteRun(baseUrlRef.current, id);
+        if (wasSelected) {
+          if (activeWsRef.current) {
+            try {
+              activeWsRef.current.close();
+            } catch {
+              // ignore
+            }
+            activeWsRef.current = null;
+          }
+          selectedRunIdRef.current = null;
+          setSelectedRunId(null);
+          setStreamOutput("");
+          setTerminalLines([]);
+          updateWsStatus("idle");
+        }
+        void refreshRuns();
+        void refreshTelemetry();
+        void refreshHealth();
+        notify("Run deleted");
+      } catch (err) {
+        notify(`Delete failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+    [notify, refreshHealth, refreshRuns, refreshTelemetry, updateWsStatus],
+  );
+
+  const finishGoogleSignIn = useCallback(() => {
+    authPollGenRef.current += 1;
+    if (authPollTimerRef.current !== null) {
+      window.clearTimeout(authPollTimerRef.current);
+      authPollTimerRef.current = null;
+    }
+    setAuthModalBusy(false);
+    setAuthModalError(null);
+    setAuthModalOpen(false);
+    setComposerProvider("antigravity");
+    notify("Signed in to Google Antigravity!");
+  }, [notify, setAuthModalOpen]);
+
+  const scheduleAuthPoll = useCallback(
+    (gen: number) => {
+      if (authPollTimerRef.current !== null) {
+        window.clearTimeout(authPollTimerRef.current);
+      }
+      authPollTimerRef.current = window.setTimeout(async () => {
+        if (authPollGenRef.current !== gen || !authModalOpenRef.current) return;
+        try {
+          const st = await api.getAntigravityStatus(baseUrlRef.current);
+          if (authPollGenRef.current !== gen || !authModalOpenRef.current) return;
+          if (!st.mode) st.mode = authModeRef.current;
+          setAntigravityAuth(st);
+          if (st.signed_in) {
+            finishGoogleSignIn();
+            return;
+          }
+        } catch {
+          // continue polling
+        }
+        if (authPollGenRef.current === gen && authModalOpenRef.current) {
+          scheduleAuthPoll(gen);
+        }
+      }, 1500);
+    },
+    [finishGoogleSignIn],
+  );
+
+  const startOneClickGoogleLogin = useCallback(async () => {
+    setAuthModalError(null);
+    setAuthModalBusy(true);
+    setAntigravityAuth((prev) => ({ ...prev, mode: "auto", login_pending: true }));
+    setAuthModalOpen(true);
+    const gen = ++authPollGenRef.current;
+
+    try {
+      const st = await api.startAntigravityLogin(baseUrlRef.current, "auto");
+      setAuthModalBusy(false);
+      if (authPollGenRef.current !== gen || !authModalOpenRef.current) return;
+      if (!st.mode) st.mode = "auto";
+      setAntigravityAuth(st);
+      if (st.signed_in) {
+        finishGoogleSignIn();
+      } else {
+        scheduleAuthPoll(gen);
+      }
+    } catch (err) {
+      setAuthModalBusy(false);
+      if (authPollGenRef.current !== gen || !authModalOpenRef.current) return;
+      setAuthModalError(err instanceof Error ? err.message : String(err));
+    }
+  }, [finishGoogleSignIn, scheduleAuthPoll, setAuthModalOpen]);
+
+  const startGoogleCodeLogin = useCallback(async () => {
+    setAuthModalError(null);
+    setAuthModalBusy(true);
+    const gen = ++authPollGenRef.current;
+
+    try {
+      const st = await api.startAntigravityLogin(baseUrlRef.current, "code");
+      setAuthModalBusy(false);
+      if (authPollGenRef.current !== gen || !authModalOpenRef.current) return;
+      if (!st.mode) st.mode = "code";
+      setAntigravityAuth(st);
+      if (st.signed_in) {
+        finishGoogleSignIn();
+      } else {
+        if (st.auth_url) {
+          window.open(st.auth_url, "_blank", "noopener,noreferrer");
+        }
+        scheduleAuthPoll(gen);
+      }
+    } catch (err) {
+      setAuthModalBusy(false);
+      if (authPollGenRef.current !== gen || !authModalOpenRef.current) return;
+      setAuthModalError(err instanceof Error ? err.message : String(err));
+    }
+  }, [finishGoogleSignIn, scheduleAuthPoll]);
+
+  const cancelGoogleLogin = useCallback(async () => {
+    authPollGenRef.current += 1;
+    if (authPollTimerRef.current !== null) {
+      window.clearTimeout(authPollTimerRef.current);
+      authPollTimerRef.current = null;
+    }
+    setAuthModalBusy(false);
+    setAuthModalError(null);
+    setAuthModalOpen(false);
+    try {
+      const st = await api.cancelAntigravityLogin(baseUrlRef.current);
+      setAntigravityAuth(st);
+    } catch {
+      setAntigravityAuth((prev) => ({ ...prev, login_pending: false }));
+    }
+  }, [setAuthModalOpen]);
+
+  // Initial sync + 10s telemetry/health polling
+  useEffect(() => {
+    syncAll();
+    const id = window.setInterval(() => {
+      void refreshTelemetry();
+      void refreshHealth();
+    }, 10_000);
+    return () => {
+      window.clearInterval(id);
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      if (authPollTimerRef.current !== null) {
+        window.clearTimeout(authPollTimerRef.current);
+      }
+      if (activeWsRef.current) {
+        try {
+          activeWsRef.current.close();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [refreshHealth, refreshTelemetry, syncAll]);
+
+  // Global keyboard shortcuts (Ctrl+K Palette, Ctrl+B Sidebar, Esc closes top-most overlay)
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
+        ev.preventDefault();
+        setPaletteOpen((v) => !v);
+      } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "b") {
+        ev.preventDefault();
+        setSidebarOpen((v) => !v);
+      } else if (ev.key === "Escape") {
+        if (paletteOpenRef.current) {
+          setPaletteOpen(false);
+        } else if (authModalOpenRef.current) {
+          setAuthModalOpen(false);
+        } else if (settingsOpenRef.current) {
+          setSettingsOpen(false);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [setAuthModalOpen, setPaletteOpen, setSettingsOpen]);
+
+  const selectedRun = useMemo(
+    () => runs.find((r) => r.id === selectedRunId) ?? null,
+    [runs, selectedRunId],
+  );
+
+  const isSelectedActive =
+    wsStatus === "running" ||
+    wsStatus === "queued" ||
+    wsStatus === "streaming" ||
+    wsStatus === "connecting";
+
+  const clearTerminalLines = useCallback(() => setTerminalLines([]), []);
+
+  const value: AppContextValue = {
+    baseUrl,
+    setBaseUrl,
+    view,
+    setView,
+    sidebarOpen,
+    setSidebarOpen,
+    settingsOpen,
+    setSettingsOpen,
+    paletteOpen,
+    setPaletteOpen,
+    authModalOpen,
+    setAuthModalOpen,
+    authModalBusy,
+    authModalError,
+    setAuthModalError,
+
+    health,
+    healthErr,
+    stats,
+    settings,
+    setSettings,
+    antigravityAuth,
+    setAntigravityAuth,
+    pluginsInfo,
+
+    runs,
+    searchQuery,
+    setSearchQuery,
+    statusFilter,
+    setStatusFilter,
+    selectedRunId,
+    selectedRun,
+    isSelectedActive,
+
+    wsStatus,
+    wsDurationMs,
+    streamOutput,
+    terminalLines,
+    clearTerminalLines,
+
+    composerProvider,
+    setComposerProvider,
+    composerModel,
+    setComposerModel,
+    composerPrompt,
+    setComposerPrompt,
+    terminalCmd,
+    setTerminalCmd,
+
+    toast,
+    notify,
+
+    syncAll,
+    refreshHealth,
+    refreshTelemetry,
+    refreshSettings,
+    refreshRuns,
+    refreshAntigravityAuth,
+    refreshPlugins,
+
+    openRunStream,
+    launchRun,
+    launchShell,
+    launchPlugin,
+    cancelSelected,
+    deleteRun,
+
+    startOneClickGoogleLogin,
+    startGoogleCodeLogin,
+    finishGoogleSignIn,
+    cancelGoogleLogin,
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+};
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error("useApp must be used inside AppProvider");
+  return ctx;
+}

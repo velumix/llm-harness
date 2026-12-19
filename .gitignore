@@ -3,5 +3,5 @@ daemon/harness-daemon
 daemon/tsnet-state/
 
 # Portal build artifacts
-portal/target/
+portal/node_modules/
 portal/dist/
