@@ -1,6 +1,6 @@
 # llm-harness
 
-A private, Tailscale-only LLM & shell harness running on an always-on Android phone (Pixel 7 Pro + Termux) with a Rust → WASM control portal hosted on GitHub Pages.
+A private, Tailscale-only LLM & shell harness running on an any Android phone using Rust → WASM control portal hosted on GitHub Pages.
 
 ## Architecture
 
