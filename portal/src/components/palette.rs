@@ -17,7 +17,7 @@ const ACTIONS: &[PaletteAction] = &[
     PaletteAction { id: "view:terminal", title: "Live Termux Terminal Focus", subtitle: "Maximize live WSS console and shell bar", tag: "View" },
     PaletteAction { id: "view:telemetry", title: "Pixel 7 Pro Telemetry", subtitle: "Inspect RAM, /data disk, SQLite DB, and Go heap", tag: "View" },
     PaletteAction { id: "toggle:sidebar", title: "Toggle Job Queue Sidebar", subtitle: "Show or hide persisted SQLite run history", tag: "Layout" },
-    PaletteAction { id: "auth:antigravity", title: "Sign in to Google Antigravity (OAuth)", subtitle: "Open Settings and sign in with your Google account via agy", tag: "Auth" },
+    PaletteAction { id: "auth:antigravity", title: "Sign in to Google Antigravity (OAuth)", subtitle: "One-click Google sign-in via Pixel 7 Pro or remote browser code", tag: "Auth" },
     PaletteAction { id: "open:settings", title: "Open Daemon Settings & API Keys", subtitle: "Configure Google Antigravity, Anthropic, OpenAI, Gemini, and default model", tag: "Settings" },
     PaletteAction { id: "sync:all", title: "Sync Daemon State", subtitle: "Refresh health, telemetry, runs, and settings", tag: "Action" },
     PaletteAction { id: "diag:sys", title: "Run Phone System Check", subtitle: "uname -a && uptime && free -h && df -h /data", tag: "Shell" },
@@ -62,9 +62,7 @@ pub fn CommandPalette() -> impl IntoView {
             }
             "toggle:sidebar" => state.sidebar_open.update(|v| *v = !*v),
             "auth:antigravity" => {
-                state.refresh_antigravity_auth();
-                state.refresh_settings();
-                state.settings_open.set(true);
+                state.start_one_click_google_login();
             }
             "open:settings" => {
                 state.refresh_antigravity_auth();

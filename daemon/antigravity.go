@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -19,24 +22,31 @@ import (
 
 var googleOAuthURLRe = regexp.MustCompile(`https://accounts\.google\.com/[^\s]+`)
 
+const termuxOpenURLPath = "/data/data/com.termux/files/usr/bin/termux-open-url"
+
 type AntigravityAuthStatus struct {
 	Installed    bool     `json:"installed"`
 	Version      string   `json:"version,omitempty"`
 	SignedIn     bool     `json:"signed_in"`
 	StatusText   string   `json:"status_text,omitempty"`
 	LoginPending bool     `json:"login_pending"`
+	Mode         string   `json:"mode,omitempty"`
 	AuthURL      string   `json:"auth_url,omitempty"`
+	CallbackPort int      `json:"callback_port,omitempty"`
 	Models       []string `json:"models,omitempty"`
 }
 
 type pendingAgyLogin struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	cancel context.CancelFunc
-	url    string
-	done   chan error
-	output *strings.Builder
-	outMu  sync.Mutex
+	cmd          *exec.Cmd
+	stdin        io.WriteCloser
+	cancel       context.CancelFunc
+	mode         string
+	url          string
+	callbackPort int
+	done         chan struct{}
+	waitErr      error
+	output       *strings.Builder
+	outMu        sync.Mutex
 }
 
 type AntigravityAuthManager struct {
@@ -120,10 +130,13 @@ func (m *AntigravityAuthManager) Status(ctx context.Context) AntigravityAuthStat
 	if m.pending != nil {
 		select {
 		case <-m.pending.done:
+			m.pending.cancel()
 			m.pending = nil
 		default:
 			st.LoginPending = true
+			st.Mode = m.pending.mode
 			st.AuthURL = m.pending.url
+			st.CallbackPort = m.pending.callbackPort
 		}
 	}
 	m.mu.Unlock()
@@ -157,19 +170,93 @@ func (m *AntigravityAuthManager) cancelPendingLocked() {
 	}
 }
 
-func (m *AntigravityAuthManager) StartLogin() (AntigravityAuthStatus, error) {
+func extractCallbackPort(authURL string) int {
+	u, err := url.Parse(authURL)
+	if err != nil {
+		return 0
+	}
+	redirectURI := u.Query().Get("redirect_uri")
+	if redirectURI == "" {
+		return 0
+	}
+	ru, err := url.Parse(redirectURI)
+	if err != nil {
+		return 0
+	}
+	host := strings.ToLower(ru.Hostname())
+	if host != "localhost" && host != "127.0.0.1" {
+		return 0
+	}
+	portStr := ru.Port()
+	if portStr == "" {
+		return 0
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port <= 0 || port > 65535 {
+		return 0
+	}
+	return port
+}
+
+func buildAutoLoginEnv() []string {
+	hasTermuxOpenURL := false
+	if st, err := os.Stat(termuxOpenURLPath); err == nil && !st.IsDir() {
+		hasTermuxOpenURL = true
+	}
+
+	rawEnv := os.Environ()
+	env := make([]string, 0, len(rawEnv)+1)
+	for _, kv := range rawEnv {
+		if strings.HasPrefix(kv, "SSH_CLIENT=") ||
+			strings.HasPrefix(kv, "SSH_CONNECTION=") ||
+			strings.HasPrefix(kv, "SSH_TTY=") {
+			continue
+		}
+		if hasTermuxOpenURL && strings.HasPrefix(kv, "BROWSER=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	if hasTermuxOpenURL {
+		env = append(env, "BROWSER="+termuxOpenURLPath)
+	}
+	return env
+}
+
+func (m *AntigravityAuthManager) CancelLogin(ctx context.Context) AntigravityAuthStatus {
+	m.mu.Lock()
+	m.cancelPendingLocked()
+	m.mu.Unlock()
+	return m.Status(ctx)
+}
+
+func (m *AntigravityAuthManager) StartLogin(mode string) (AntigravityAuthStatus, error) {
 	bin := resolveAgyBinary()
 	if bin == "" {
 		return AntigravityAuthStatus{}, errors.New("agy CLI is not installed on phone")
+	}
+
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	if mode == "" {
+		mode = "auto"
+	}
+	if mode != "auto" && mode != "code" {
+		return AntigravityAuthStatus{}, fmt.Errorf("invalid login mode %q (expected \"auto\" or \"code\")", mode)
 	}
 
 	m.mu.Lock()
 	m.cancelPendingLocked()
 	m.mu.Unlock()
 
-	// Hold the headless OAuth flow open for up to 5 minutes waiting for code paste.
+	// Keep the OAuth flow open for up to 5 minutes waiting for loopback callback or code paste.
 	loginCtx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	cmd := exec.CommandContext(loginCtx, bin, "login", "--no-browser")
+	var cmd *exec.Cmd
+	if mode == "code" {
+		cmd = exec.CommandContext(loginCtx, bin, "login", "--no-browser")
+	} else {
+		cmd = exec.CommandContext(loginCtx, bin, "login")
+		cmd.Env = buildAutoLoginEnv()
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	stdin, err := cmd.StdinPipe()
@@ -192,7 +279,8 @@ func (m *AntigravityAuthManager) StartLogin() (AntigravityAuthStatus, error) {
 		cmd:    cmd,
 		stdin:  stdin,
 		cancel: cancel,
-		done:   make(chan error, 1),
+		mode:   mode,
+		done:   make(chan struct{}),
 		output: &strings.Builder{},
 	}
 
@@ -218,30 +306,38 @@ func (m *AntigravityAuthManager) StartLogin() (AntigravityAuthStatus, error) {
 	go func() {
 		waitErr := cmd.Wait()
 		_ = pw.Close()
-		p.done <- waitErr
+		p.waitErr = waitErr
+		close(p.done)
 	}()
 
 	select {
 	case authURL := <-urlCh:
 		p.url = authURL
+		p.callbackPort = extractCallbackPort(authURL)
 		m.mu.Lock()
 		m.pending = p
 		m.mu.Unlock()
 		st := m.Status(context.Background())
-		st.LoginPending = true
-		st.AuthURL = authURL
+		select {
+		case <-p.done:
+		default:
+			st.LoginPending = true
+			st.Mode = p.mode
+			st.AuthURL = authURL
+			st.CallbackPort = p.callbackPort
+		}
 		return st, nil
 
-	case waitErr := <-p.done:
+	case <-p.done:
 		cancel()
 		p.outMu.Lock()
 		msg := cleanAgyOutput(p.output.String())
 		p.outMu.Unlock()
-		if waitErr == nil {
+		if p.waitErr == nil {
 			return m.Status(context.Background()), nil
 		}
 		if msg == "" {
-			msg = waitErr.Error()
+			msg = p.waitErr.Error()
 		}
 		return AntigravityAuthStatus{}, fmt.Errorf("agy login exited early: %s", msg)
 
@@ -271,13 +367,72 @@ func (m *AntigravityAuthManager) CompleteLogin(code string) (AntigravityAuthStat
 		return AntigravityAuthStatus{}, errors.New("no pending Google Antigravity login session — click 'Sign in with Google' first")
 	}
 
-	if _, err := io.WriteString(p.stdin, code+"\n"); err != nil {
-		return AntigravityAuthStatus{}, fmt.Errorf("failed to send code to agy: %w", err)
+	if p.mode == "auto" {
+		if !strings.HasPrefix(code, "http://localhost:") && !strings.HasPrefix(code, "http://127.0.0.1:") {
+			return m.Status(context.Background()), errors.New("active login is in automatic loopback mode — paste the http://localhost:... callback URL or switch to remote code mode")
+		}
+		parsed, err := url.Parse(code)
+		if err != nil {
+			return m.Status(context.Background()), fmt.Errorf("invalid callback URL: %w", err)
+		}
+		port := parsed.Port()
+		if port == "" {
+			return m.Status(context.Background()), errors.New("callback URL is missing port")
+		}
+		if p.callbackPort > 0 && port != strconv.Itoa(p.callbackPort) {
+			return m.Status(context.Background()), fmt.Errorf("callback URL port %s does not match active login port %d", port, p.callbackPort)
+		}
+
+		parsed.Host = "127.0.0.1:" + port
+		reqCtx, reqCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer reqCancel()
+
+		client := &http.Client{Timeout: 15 * time.Second}
+		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, parsed.String(), nil)
+		if err != nil {
+			return m.Status(context.Background()), fmt.Errorf("build loopback callback request: %w", err)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			parsed.Host = "localhost:" + port
+			req2, err2 := http.NewRequestWithContext(reqCtx, http.MethodGet, parsed.String(), nil)
+			if err2 != nil {
+				return m.Status(context.Background()), fmt.Errorf("loopback callback failed: %w", err)
+			}
+			resp, err = client.Do(req2)
+			if err != nil {
+				return m.Status(context.Background()), fmt.Errorf("loopback callback failed: %w", err)
+			}
+		}
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+
+		if resp.StatusCode >= 400 {
+			select {
+			case <-p.done:
+				p.cancel()
+				m.mu.Lock()
+				if m.pending == p {
+					m.pending = nil
+				}
+				m.mu.Unlock()
+			case <-time.After(2 * time.Second):
+			}
+			detail := strings.TrimSpace(string(respBody))
+			if detail == "" {
+				detail = resp.Status
+			}
+			return m.Status(context.Background()), fmt.Errorf("loopback callback rejected: %s", detail)
+		}
+	} else {
+		if _, err := io.WriteString(p.stdin, code+"\n"); err != nil {
+			return AntigravityAuthStatus{}, fmt.Errorf("failed to send code to agy: %w", err)
+		}
+		_ = p.stdin.Close()
 	}
-	_ = p.stdin.Close()
 
 	select {
-	case waitErr := <-p.done:
+	case <-p.done:
 		p.cancel()
 		m.mu.Lock()
 		if m.pending == p {
@@ -289,9 +444,9 @@ func (m *AntigravityAuthManager) CompleteLogin(code string) (AntigravityAuthStat
 		outText := cleanAgyOutput(p.output.String())
 		p.outMu.Unlock()
 
-		if waitErr != nil {
+		if p.waitErr != nil {
 			if outText == "" {
-				outText = waitErr.Error()
+				outText = p.waitErr.Error()
 			}
 			return m.Status(context.Background()), fmt.Errorf("login failed: %s", outText)
 		}

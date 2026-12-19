@@ -86,7 +86,11 @@ pub struct AntigravityAuthStatus {
     #[serde(default)]
     pub login_pending: bool,
     #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
     pub auth_url: String,
+    #[serde(default)]
+    pub callback_port: u16,
     #[serde(default)]
     pub models: Vec<String>,
 }

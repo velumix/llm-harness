@@ -132,8 +132,17 @@ pub async fn get_antigravity_status(base: &str) -> Result<AntigravityAuthStatus,
     fetch_json("GET", &format!("{base}/api/auth/antigravity/status"), None).await
 }
 
-pub async fn start_antigravity_login(base: &str) -> Result<AntigravityAuthStatus, String> {
-    fetch_json("POST", &format!("{base}/api/auth/antigravity/start"), None).await
+pub async fn start_antigravity_login(
+    base: &str,
+    mode: &str,
+) -> Result<AntigravityAuthStatus, String> {
+    let payload = serde_json::json!({ "mode": mode }).to_string();
+    fetch_json(
+        "POST",
+        &format!("{base}/api/auth/antigravity/start"),
+        Some(payload),
+    )
+    .await
 }
 
 pub async fn complete_antigravity_login(
@@ -147,6 +156,19 @@ pub async fn complete_antigravity_login(
         Some(payload),
     )
     .await
+}
+
+pub async fn cancel_antigravity_login(base: &str) -> Result<AntigravityAuthStatus, String> {
+    let (status, text) =
+        fetch_raw("POST", &format!("{base}/api/auth/antigravity/cancel"), None).await?;
+    if !(200..300).contains(&status) {
+        return Err(format!("HTTP {status}: {text}"));
+    }
+    if text.trim().is_empty() {
+        return Ok(AntigravityAuthStatus::default());
+    }
+    serde_json::from_str::<AntigravityAuthStatus>(&text)
+        .map_err(|e| format!("JSON decode error: {e}"))
 }
 
 pub async fn logout_antigravity(base: &str) -> Result<AntigravityAuthStatus, String> {

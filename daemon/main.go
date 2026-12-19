@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -236,6 +238,11 @@ func main() {
 			"endpoints": []string{
 				"GET /api/health",
 				"GET /api/system",
+				"GET /api/auth/antigravity/status",
+				"POST /api/auth/antigravity/start",
+				"POST /api/auth/antigravity/complete",
+				"POST /api/auth/antigravity/cancel",
+				"POST /api/auth/antigravity/logout",
 				"GET /api/settings",
 				"PUT /api/settings",
 				"GET /api/runs",
@@ -270,12 +277,36 @@ func main() {
 	})
 
 	mux.HandleFunc("POST /api/auth/antigravity/start", func(w http.ResponseWriter, r *http.Request) {
-		st, err := app.antigravity.StartLogin()
+		mode := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("mode")))
+		var body struct {
+			Mode string `json:"mode"`
+		}
+		if r.Body != nil {
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
+				return
+			}
+		}
+		if m := strings.ToLower(strings.TrimSpace(body.Mode)); m != "" {
+			mode = m
+		}
+		if mode == "" {
+			mode = "auto"
+		}
+		if mode != "auto" && mode != "code" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid mode (expected \"auto\" or \"code\")"})
+			return
+		}
+		st, err := app.antigravity.StartLogin(mode)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusOK, st)
+	})
+
+	mux.HandleFunc("POST /api/auth/antigravity/cancel", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, app.antigravity.CancelLogin(r.Context()))
 	})
 
 	mux.HandleFunc("POST /api/auth/antigravity/complete", func(w http.ResponseWriter, r *http.Request) {

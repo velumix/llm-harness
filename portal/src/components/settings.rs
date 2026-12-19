@@ -1,5 +1,5 @@
 use crate::api;
-use crate::icons::{IconCopy, IconRefresh, IconSettings, IconSparkles};
+use crate::icons::{IconRefresh, IconSettings, IconSparkles};
 use crate::state::AppState;
 use crate::types::SettingsPatch;
 use leptos::prelude::*;
@@ -20,7 +20,6 @@ pub fn SettingsDrawer() -> impl IntoView {
     let status_msg = RwSignal::new("API keys are saved exclusively in your Pixel 7 Pro SQLite DB.".to_string());
 
     let auth_busy = RwSignal::new(false);
-    let auth_code = RwSignal::new(String::new());
     let auth_err = RwSignal::new(Option::<String>::None);
 
     // Populate form whenever daemon settings refresh or drawer opens
@@ -37,69 +36,6 @@ pub fn SettingsDrawer() -> impl IntoView {
         }
     });
 
-    let on_start_antigravity_login = move |_| {
-        auth_busy.set(true);
-        auth_err.set(None);
-        let base = state.base_url.get_untracked();
-        spawn_local(async move {
-            match api::start_antigravity_login(&base).await {
-                Ok(st) => {
-                    let already_signed_in = st.signed_in;
-                    state.antigravity_auth.set(st);
-                    if already_signed_in {
-                        state.composer_provider.set("antigravity".to_string());
-                        state.notify("Signed in to Google Antigravity");
-                    } else {
-                        state.notify("Google sign-in link ready");
-                    }
-                }
-                Err(e) => {
-                    auth_err.set(Some(e.clone()));
-                    state.notify(format!("Antigravity sign-in failed: {e}"));
-                }
-            }
-            auth_busy.set(false);
-        });
-    };
-
-    let complete_antigravity_login_action = move || {
-        let code = auth_code.get_untracked().trim().to_string();
-        if code.is_empty() {
-            auth_err.set(Some("Paste the authorization code or full callback URL first.".to_string()));
-            return;
-        }
-        auth_busy.set(true);
-        auth_err.set(None);
-        let base = state.base_url.get_untracked();
-        spawn_local(async move {
-            match api::complete_antigravity_login(&base, &code).await {
-                Ok(st) => {
-                    let signed_in = st.signed_in;
-                    let msg = st.status_text.clone();
-                    state.antigravity_auth.set(st);
-                    if signed_in {
-                        state.composer_provider.set("antigravity".to_string());
-                        auth_code.set(String::new());
-                        state.notify("Connected to Google Antigravity!");
-                    } else {
-                        let note = if msg.is_empty() {
-                            "Sign-in did not complete. Check the pasted code and try again.".to_string()
-                        } else {
-                            msg
-                        };
-                        auth_err.set(Some(note.clone()));
-                        state.notify(note);
-                    }
-                }
-                Err(e) => {
-                    auth_err.set(Some(e.clone()));
-                    state.notify(format!("Failed to complete sign-in: {e}"));
-                }
-            }
-            auth_busy.set(false);
-        });
-    };
-
     let on_logout_antigravity = move |_| {
         auth_busy.set(true);
         auth_err.set(None);
@@ -108,7 +44,6 @@ pub fn SettingsDrawer() -> impl IntoView {
             match api::logout_antigravity(&base).await {
                 Ok(st) => {
                     state.antigravity_auth.set(st);
-                    auth_code.set(String::new());
                     state.notify("Signed out of Google Antigravity");
                 }
                 Err(e) => {
@@ -264,82 +199,15 @@ pub fn SettingsDrawer() -> impl IntoView {
                                 when=move || state.antigravity_auth.get().signed_in
                                 fallback=move || {
                                     view! {
-                                        <div class="space-y-3">
-                                            <button
-                                                on:click=on_start_antigravity_login
-                                                prop:disabled=move || auth_busy.get()
-                                                class="w-full px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-2"
-                                            >
-                                                {move || {
-                                                    if auth_busy.get() {
-                                                        "Starting Google OAuth..."
-                                                    } else if state.antigravity_auth.get().login_pending {
-                                                        "Restart Google Sign-In"
-                                                    } else {
-                                                        "Sign in with Google"
-                                                    }
-                                                }}
-                                            </button>
-
-                                            <Show when=move || {
-                                                let st = state.antigravity_auth.get();
-                                                st.login_pending && !st.auth_url.is_empty()
-                                            }>
-                                                <div class="rounded-lg bg-[#080c14] border border-sky-500/35 p-3 space-y-2.5">
-                                                    <div class="text-[11px] font-medium text-sky-300">
-                                                        "1. Authorize in your browser:"
-                                                    </div>
-                                                    <div class="flex items-center gap-2">
-                                                        <a
-                                                            href=move || state.antigravity_auth.get().auth_url
-                                                            target="_blank"
-                                                            rel="noopener noreferrer"
-                                                            class="flex-1 text-center px-3 py-1.5 rounded-md bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/45 text-sky-200 text-xs font-semibold transition"
-                                                        >
-                                                            "Open Google Sign-In ↗"
-                                                        </a>
-                                                        <button
-                                                            on:click=move |_| {
-                                                                let url = state.antigravity_auth.get_untracked().auth_url;
-                                                                if !url.is_empty() {
-                                                                    api::copy_to_clipboard(&url);
-                                                                    state.notify("Copied Google Sign-In URL");
-                                                                }
-                                                            }
-                                                            class="px-2.5 py-1.5 rounded-md bg-[#141c28] hover:bg-[#1c2738] border border-[#243247] text-slate-200 text-xs flex items-center gap-1.5 cursor-pointer transition shrink-0"
-                                                        >
-                                                            <IconCopy class="w-3 h-3" />
-                                                            <span>"Copy URL"</span>
-                                                        </button>
-                                                    </div>
-
-                                                    <div class="pt-1 space-y-1.5">
-                                                        <label class="block text-[11px] font-medium text-sky-300">
-                                                            "2. Paste authorization code (or full callback URL):"
-                                                        </label>
-                                                        <input
-                                                            type="text"
-                                                            prop:value=move || auth_code.get()
-                                                            on:input=move |ev| auth_code.set(event_target_value(&ev))
-                                                            on:keydown=move |ev| {
-                                                                if ev.key() == "Enter" && !auth_busy.get_untracked() {
-                                                                    complete_antigravity_login_action();
-                                                                }
-                                                            }
-                                                            placeholder="Paste authorization code (or full callback URL)"
-                                                            class="w-full bg-[#06090f] border border-[#243247] focus:border-sky-500 focus:outline-none rounded-md px-2.5 py-1.5 text-xs font-mono text-slate-100 placeholder:text-slate-500"
-                                                        />
-                                                        <button
-                                                            on:click=move |_| complete_antigravity_login_action()
-                                                            prop:disabled=move || auth_busy.get()
-                                                            class="w-full px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer transition"
-                                                        >
-                                                            {move || if auth_busy.get() { "Completing Sign-In..." } else { "Complete Sign-In" }}
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            </Show>
-                                        </div>
+                                        <button
+                                            on:click=move |_| {
+                                                state.settings_open.set(false);
+                                                state.start_one_click_google_login();
+                                            }
+                                            class="w-full px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-2"
+                                        >
+                                            <span>"Sign in with Google"</span>
+                                        </button>
                                     }
                                 }
                             >

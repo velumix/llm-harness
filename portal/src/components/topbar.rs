@@ -121,11 +121,21 @@ pub fn TopBar() -> impl IntoView {
 
                 <button
                     on:click=move |_| {
-                        state.refresh_antigravity_auth();
-                        state.refresh_settings();
-                        state.settings_open.set(true);
+                        if state.antigravity_auth.get_untracked().signed_in {
+                            state.refresh_antigravity_auth();
+                            state.refresh_settings();
+                            state.settings_open.set(true);
+                        } else {
+                            state.start_one_click_google_login();
+                        }
                     }
-                    title="Google Antigravity OAuth"
+                    title=move || {
+                        if state.antigravity_auth.get().signed_in {
+                            "Signed in to Google Antigravity — open Settings"
+                        } else {
+                            "One-click Sign in with Google Antigravity"
+                        }
+                    }
                     class=move || {
                         let base = "flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium cursor-pointer transition shrink-0";
                         if state.antigravity_auth.get().signed_in {
@@ -147,7 +157,7 @@ pub fn TopBar() -> impl IntoView {
                             if state.antigravity_auth.get().signed_in {
                                 "Antigravity ✓"
                             } else {
-                                "Sign in: Google"
+                                "Sign in with Google"
                             }
                         }}
                     </span>

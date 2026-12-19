@@ -12,6 +12,19 @@ use web_sys::{CloseEvent, ErrorEvent, MessageEvent, WebSocket};
 
 thread_local! {
     static ACTIVE_WS: RefCell<Option<WebSocket>> = const { RefCell::new(None) };
+    static AUTH_POLL_GEN: RefCell<u64> = const { RefCell::new(0) };
+}
+
+fn next_auth_poll_gen() -> u64 {
+    AUTH_POLL_GEN.with(|cell| {
+        let mut g = cell.borrow_mut();
+        *g = g.wrapping_add(1);
+        *g
+    })
+}
+
+fn current_auth_poll_gen() -> u64 {
+    AUTH_POLL_GEN.with(|cell| *cell.borrow())
 }
 
 #[derive(Clone, Copy)]
@@ -21,6 +34,9 @@ pub struct AppState {
     pub sidebar_open: RwSignal<bool>,
     pub settings_open: RwSignal<bool>,
     pub palette_open: RwSignal<bool>,
+    pub auth_modal_open: RwSignal<bool>,
+    pub auth_modal_busy: RwSignal<bool>,
+    pub auth_modal_error: RwSignal<Option<String>>,
 
     pub health: RwSignal<Option<HealthResp>>,
     pub health_err: RwSignal<Option<String>>,
@@ -54,6 +70,9 @@ impl AppState {
             sidebar_open: RwSignal::new(true),
             settings_open: RwSignal::new(false),
             palette_open: RwSignal::new(false),
+            auth_modal_open: RwSignal::new(false),
+            auth_modal_busy: RwSignal::new(false),
+            auth_modal_error: RwSignal::new(None),
 
             health: RwSignal::new(None),
             health_err: RwSignal::new(None),
@@ -129,6 +148,160 @@ impl AppState {
                 this.antigravity_auth.set(st);
             }
         });
+    }
+
+    pub fn start_one_click_google_login(&self) {
+        let this = *self;
+        let base = this.base_url.get_untracked();
+        this.auth_modal_error.set(None);
+        this.auth_modal_busy.set(true);
+        this.antigravity_auth.update(|st| {
+            st.mode = "auto".to_string();
+            st.login_pending = true;
+        });
+        this.auth_modal_open.set(true);
+        let gen = next_auth_poll_gen();
+
+        spawn_local(async move {
+            match api::start_antigravity_login(&base, "auto").await {
+                Ok(mut st) => {
+                    this.auth_modal_busy.set(false);
+                    if current_auth_poll_gen() != gen || !this.auth_modal_open.get_untracked() {
+                        return;
+                    }
+                    if st.mode.is_empty() {
+                        st.mode = "auto".to_string();
+                    }
+                    let signed_in = st.signed_in;
+                    this.antigravity_auth.set(st);
+                    if signed_in {
+                        this.finish_google_sign_in();
+                    } else {
+                        this.schedule_auth_poll(gen);
+                    }
+                }
+                Err(e) => {
+                    this.auth_modal_busy.set(false);
+                    if current_auth_poll_gen() != gen || !this.auth_modal_open.get_untracked() {
+                        return;
+                    }
+                    this.auth_modal_error.set(Some(e));
+                }
+            }
+        });
+    }
+
+    pub fn start_google_code_login(&self) {
+        let this = *self;
+        let base = this.base_url.get_untracked();
+        this.auth_modal_error.set(None);
+        this.auth_modal_busy.set(true);
+        let gen = next_auth_poll_gen();
+
+        spawn_local(async move {
+            match api::start_antigravity_login(&base, "code").await {
+                Ok(mut st) => {
+                    this.auth_modal_busy.set(false);
+                    if current_auth_poll_gen() != gen || !this.auth_modal_open.get_untracked() {
+                        return;
+                    }
+                    if st.mode.is_empty() {
+                        st.mode = "code".to_string();
+                    }
+                    let signed_in = st.signed_in;
+                    let url = st.auth_url.clone();
+                    this.antigravity_auth.set(st);
+                    if signed_in {
+                        this.finish_google_sign_in();
+                    } else {
+                        if !url.is_empty() {
+                            if let Some(w) = web_sys::window() {
+                                let _ = w.open_with_url_and_target(&url, "_blank");
+                            }
+                        }
+                        this.schedule_auth_poll(gen);
+                    }
+                }
+                Err(e) => {
+                    this.auth_modal_busy.set(false);
+                    if current_auth_poll_gen() != gen || !this.auth_modal_open.get_untracked() {
+                        return;
+                    }
+                    this.auth_modal_error.set(Some(e));
+                }
+            }
+        });
+    }
+
+    pub fn finish_google_sign_in(&self) {
+        let _ = next_auth_poll_gen();
+        self.auth_modal_busy.set(false);
+        self.auth_modal_error.set(None);
+        self.auth_modal_open.set(false);
+        self.composer_provider.set("antigravity".to_string());
+        self.notify("Signed in to Google Antigravity!");
+    }
+
+    pub fn cancel_google_login(&self) {
+        let _ = next_auth_poll_gen();
+        self.auth_modal_busy.set(false);
+        self.auth_modal_error.set(None);
+        self.auth_modal_open.set(false);
+        let this = *self;
+        let base = this.base_url.get_untracked();
+        spawn_local(async move {
+            match api::cancel_antigravity_login(&base).await {
+                Ok(st) => this.antigravity_auth.set(st),
+                Err(_) => {
+                    this.antigravity_auth.update(|st| {
+                        st.login_pending = false;
+                    });
+                }
+            }
+        });
+    }
+
+    fn schedule_auth_poll(&self, gen: u64) {
+        let this = *self;
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let cb = Closure::once(move || {
+            if current_auth_poll_gen() != gen
+                || !this.auth_modal_open.get_untracked()
+                || this.antigravity_auth.get_untracked().signed_in
+            {
+                return;
+            }
+            let base = this.base_url.get_untracked();
+            spawn_local(async move {
+                if let Ok(mut st) = api::get_antigravity_status(&base).await {
+                    if current_auth_poll_gen() != gen || !this.auth_modal_open.get_untracked() {
+                        return;
+                    }
+                    if st.mode.is_empty() {
+                        st.mode = this.antigravity_auth.get_untracked().mode;
+                    }
+                    let signed_in = st.signed_in;
+                    this.antigravity_auth.set(st);
+                    if signed_in {
+                        this.finish_google_sign_in();
+                        return;
+                    }
+                }
+                if current_auth_poll_gen() == gen
+                    && this.auth_modal_open.get_untracked()
+                    && !this.antigravity_auth.get_untracked().signed_in
+                {
+                    this.schedule_auth_poll(gen);
+                }
+            });
+        });
+        let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+            cb.as_ref().unchecked_ref(),
+            1500,
+        );
+        cb.forget();
     }
 
     pub fn refresh_health(&self) {

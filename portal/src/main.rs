@@ -6,9 +6,9 @@ mod state;
 mod types;
 
 use components::{
-    palette::CommandPalette, rail::ActivityRail, scratchpad::ScratchpadPane,
-    settings::SettingsDrawer, sidebar::JobSidebar, telemetry::TelemetryPane,
-    terminal::TerminalPane, topbar::TopBar,
+    auth_modal::AuthModal, palette::CommandPalette, rail::ActivityRail,
+    scratchpad::ScratchpadPane, settings::SettingsDrawer, sidebar::JobSidebar,
+    telemetry::TelemetryPane, terminal::TerminalPane, topbar::TopBar,
 };
 use leptos::prelude::*;
 use state::AppState;
@@ -51,6 +51,7 @@ fn App() -> impl IntoView {
             } else if key == "Escape" {
                 state.palette_open.set(false);
                 state.settings_open.set(false);
+                state.auth_modal_open.set(false);
             }
         });
         let _ = doc.add_event_listener_with_callback("keydown", cb.as_ref().unchecked_ref());
@@ -88,6 +89,7 @@ fn App() -> impl IntoView {
 
             <SettingsDrawer />
             <CommandPalette />
+            <AuthModal />
 
             // Toast notification
             <Show when=move || state.toast.get().is_some()>

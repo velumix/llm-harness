@@ -1,3 +1,4 @@
+pub mod auth_modal;
 pub mod palette;
 pub mod rail;
 pub mod scratchpad;
