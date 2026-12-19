@@ -213,60 +213,41 @@ pub fn AuthModal() -> impl IntoView {
                                         </div>
                                     </div>
 
-                                    // Direct Open Sign-In Here link when auth_url is available
-                                    <Show when=move || !state.antigravity_auth.get().auth_url.is_empty()>
-                                        <div class="flex items-center gap-2">
-                                            <a
-                                                href=move || state.antigravity_auth.get().auth_url
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                class="flex-1 text-center px-3 py-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-medium transition"
-                                            >
-                                                "Open Sign-In Here ↗"
-                                            </a>
-                                            <button
-                                                on:click=move |_| {
-                                                    let url = state.antigravity_auth.get_untracked().auth_url;
-                                                    if !url.is_empty() {
-                                                        api::copy_to_clipboard(&url);
-                                                        state.notify("Copied Google Sign-In URL");
-                                                    }
-                                                }
-                                                title="Copy Sign-In URL"
-                                                class="px-2.5 py-2 rounded-lg bg-[#131c2b] hover:bg-[#1a263a] border border-[#233148] text-slate-300 text-xs flex items-center gap-1.5 cursor-pointer transition shrink-0"
-                                            >
-                                                <IconCopy class="w-3.5 h-3.5" />
-                                            </button>
-                                        </div>
-                                    </Show>
-
-                                    // Compact remote browser code fallback
-                                    <div class="pt-1 border-t border-[#182233] space-y-1.5">
+                                    // Clear actions: Re-open on phone OR switch to remote browser code flow (never open phone-only localhost redirect on PC!)
+                                    <div class="pt-1 border-t border-[#182233] space-y-2">
                                         <button
                                             on:click=move |_| {
                                                 paste_fallback.set(false);
                                                 state.start_google_code_login();
                                             }
                                             prop:disabled=move || state.auth_modal_busy.get()
-                                            class="w-full px-3.5 py-2 rounded-xl bg-[#090d14] hover:bg-[#101826] disabled:opacity-50 border border-[#1d283b] hover:border-sky-500/40 flex items-center justify-between gap-2 text-left text-[11px] font-medium text-slate-300 hover:text-sky-200 transition cursor-pointer"
+                                            class="w-full px-3.5 py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-50 border border-sky-500/40 flex items-center justify-between gap-2 text-left text-xs font-medium text-sky-200 transition cursor-pointer"
                                         >
                                             <span>
                                                 {move || {
                                                     if state.auth_modal_busy.get() {
-                                                        "Starting remote browser sign-in..."
+                                                        "Starting browser sign-in..."
                                                     } else {
-                                                        "Not holding the phone? Use remote browser code →"
+                                                        "Not holding the phone? Sign in on THIS browser →"
                                                     }
                                                 }}
                                             </span>
                                         </button>
 
-                                        <button
-                                            on:click=move |_| paste_fallback.set(true)
-                                            class="w-full text-center text-[11px] text-slate-500 hover:text-slate-300 py-0.5 cursor-pointer transition"
-                                        >
-                                            "Already have a localhost callback URL? Paste it here"
-                                        </button>
+                                        <div class="flex items-center justify-between gap-2">
+                                            <button
+                                                on:click=move |_| state.start_one_click_google_login()
+                                                class="text-[11px] text-slate-400 hover:text-slate-200 py-0.5 cursor-pointer transition"
+                                            >
+                                                "↻ Re-open on Pixel 7 Pro"
+                                            </button>
+                                            <button
+                                                on:click=move |_| paste_fallback.set(true)
+                                                class="text-[11px] text-slate-500 hover:text-slate-300 py-0.5 cursor-pointer transition"
+                                            >
+                                                "Paste localhost URL instead"
+                                            </button>
+                                        </div>
                                     </div>
                                 }
                             }

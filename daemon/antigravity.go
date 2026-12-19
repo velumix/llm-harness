@@ -317,6 +317,15 @@ func (m *AntigravityAuthManager) StartLogin(mode string) (AntigravityAuthStatus,
 		m.mu.Lock()
 		m.pending = p
 		m.mu.Unlock()
+		// Explicitly launch Chrome on the Pixel 7 Pro via termux-open-url in auto mode
+		// because agy on Android does not always invoke $BROWSER on its own.
+		if p.mode == "auto" {
+			if st, err := os.Stat(termuxOpenURLPath); err == nil && !st.IsDir() {
+				go func(target string) {
+					_ = exec.Command(termuxOpenURLPath, target).Run()
+				}(authURL)
+			}
+		}
 		st := m.Status(context.Background())
 		select {
 		case <-p.done:
