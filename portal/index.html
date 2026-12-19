@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LLM Harness Portal</title>
+  <link data-trunk rel="rust" data-wasm-opt="z" />
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --ok: #3fb950;
+      --err: #f85149;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 2rem 1rem;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    main { max-width: 780px; margin: 0 auto; }
+    h1 { margin: 0 0 0.25rem; color: var(--accent); font-size: 1.4rem; }
+    p.sub { margin: 0 0 1.5rem; color: var(--muted); font-size: 0.85rem; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 1rem;
+    }
+    .row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    input, textarea, button {
+      background: #010409;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.55rem 0.75rem;
+      font-family: inherit;
+      font-size: 0.9rem;
+    }
+    input { flex: 1; min-width: 240px; }
+    textarea { width: 100%; min-height: 84px; resize: vertical; margin-bottom: 0.6rem; }
+    button {
+      background: #238636;
+      border-color: #2ea043;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button.secondary { background: #21262d; border-color: var(--border); }
+    pre {
+      margin: 0.75rem 0 0;
+      padding: 0.75rem;
+      background: #010409;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 0.82rem;
+    }
+    .badge { font-size: 0.78rem; padding: 0.15rem 0.5rem; border-radius: 999px; border: 1px solid var(--border); }
+    .badge.ok { color: var(--ok); border-color: var(--ok); }
+    .badge.err { color: var(--err); border-color: var(--err); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>LLM Harness · Tailscale WASM Portal</h1>
+    <p class="sub">Rust → WASM frontend talking directly over Tailscale HTTPS to your Pixel 7 Pro daemon.</p>
+
+    <section class="card">
+      <div class="row">
+        <input id="daemon-url" type="url" value="https://harness-phone.tail956e36.ts.net" />
+        <button id="btn-health">Check Health</button>
+        <span id="health-badge" class="badge">idle</span>
+      </div>
+      <pre id="health-out">Click "Check Health" to connect over Tailscale...</pre>
+    </section>
+
+    <section class="card">
+      <textarea id="prompt-input" placeholder="Enter a prompt to queue a run on harness-phone..."></textarea>
+      <div class="row">
+        <button id="btn-run">Queue Run</button>
+        <button id="btn-refresh" class="secondary">Refresh Runs</button>
+      </div>
+      <pre id="runs-out">[]</pre>
+    </section>
+  </main>
+</body>
+</html>

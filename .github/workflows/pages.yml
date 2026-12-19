@@ -1,0 +1,33 @@
+name: Deploy Portal to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: jetli/trunk-action@v0.4.0
+        with:
+          version: latest
+      - name: Build WASM portal
+        working-directory: portal
+        run: trunk build --release --public-url "/llm-harness/"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: portal/dist
+      - id: deployment
+        uses: actions/deploy-pages@v4
