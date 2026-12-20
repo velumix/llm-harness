@@ -4,7 +4,6 @@ import {
   ChevronDown,
   Copy,
   HardDrive,
-  Loader2,
   Play,
   RotateCcw,
   Settings,
@@ -17,6 +16,7 @@ import { copyToClipboard } from "../api";
 import { renderMarkdownSafe } from "../markdown";
 import { useApp } from "../store";
 import { formatDuration } from "../types";
+import { ProgressBar, Skeleton, Spinner } from "./ui/motion";
 
 interface SuggestionPill {
   label: string;
@@ -48,6 +48,9 @@ const EMPTY_SUGGESTIONS: SuggestionPill[] = [
 ];
 
 const AUTH_ERROR_RE = /key|auth|sign.?in|401/i;
+
+const BTN_MOTION =
+  "transition-[background-color,border-color,color,opacity,transform] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none motion-safe:active:scale-[0.98] disabled:active:scale-100";
 
 export function ScratchpadPane() {
   const {
@@ -234,7 +237,7 @@ export function ScratchpadPane() {
               data-slot="badge"
               className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-accent/10 border border-accent/25 text-[10px] font-mono text-accent/90 shrink-0"
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-accent/70 motion-safe:animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full bg-accent/70 motion-safe:animate-status-pulse" />
               <span>streaming</span>
             </span>
           )}
@@ -246,7 +249,7 @@ export function ScratchpadPane() {
               type="button"
               onClick={() => void cancelSelected()}
               aria-label="Stop active run"
-              className="flex items-center gap-1 px-2 py-0.5 rounded-sm bg-error/10 hover:bg-error/20 border border-error/30 text-[11px] font-medium text-error cursor-pointer transition-colors"
+              className={`flex items-center gap-1 px-2 py-0.5 rounded-sm bg-error/10 hover:bg-error/20 focus-visible:bg-error/20 border border-error/30 text-[11px] font-medium text-error cursor-pointer ${BTN_MOTION}`}
             >
               <Square className="w-3 h-3" />
               <span>Stop</span>
@@ -258,12 +261,12 @@ export function ScratchpadPane() {
             disabled={!streamOutput}
             onClick={handleCopyMarkdown}
             aria-label="Copy Markdown output"
-            className="flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-raised hover:bg-surface-hover disabled:opacity-40 disabled:pointer-events-none border border-border hover:border-border-bright text-[11px] text-ink-secondary hover:text-ink cursor-pointer transition-colors"
+            className={`flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-raised hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-40 disabled:pointer-events-none border border-border hover:border-border-bright focus-visible:border-border-bright text-[11px] text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer ${BTN_MOTION}`}
           >
             {copied ? (
-              <Check className="w-3 h-3 text-success" />
+              <Check key="copied" className="w-3 h-3 text-success ui-enter-fade" />
             ) : (
-              <Copy className="w-3 h-3" />
+              <Copy key="copy" className="w-3 h-3 ui-enter-fade" />
             )}
             <span>{copied ? "Copied" : "Copy"}</span>
           </button>
@@ -281,7 +284,7 @@ export function ScratchpadPane() {
       <div className="shrink-0 px-3 sm:px-4 py-3 bg-canvas border-b border-border-subtle">
         <div
           data-slot="card"
-          className="max-w-4xl mx-auto rounded-lg bg-surface-raised border border-border focus-within:border-border-bright focus-within:ring-1 focus-within:ring-accent/45 transition-colors overflow-hidden"
+          className="max-w-4xl mx-auto rounded-lg bg-surface-raised border border-border focus-within:border-border-bright focus-within:ring-1 focus-within:ring-accent/45 transition-colors duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none overflow-hidden"
         >
           <textarea
             rows={2}
@@ -306,7 +309,7 @@ export function ScratchpadPane() {
                   aria-label="Provider"
                   value={composerProvider}
                   onChange={(e) => setComposerProvider(e.target.value)}
-                  className="appearance-none bg-transparent hover:bg-surface-hover border border-transparent hover:border-border-subtle rounded-md pl-2 pr-6 py-1 text-xs font-mono text-ink-secondary hover:text-ink focus:text-ink cursor-pointer transition-colors max-w-full"
+                  className="appearance-none bg-transparent hover:bg-surface-hover focus-visible:bg-surface-hover border border-transparent hover:border-border-subtle focus-visible:border-border-subtle rounded-md pl-2 pr-6 py-1 text-xs font-mono text-ink-secondary hover:text-ink focus:text-ink cursor-pointer transition-colors duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none max-w-full"
                 >
                   <optgroup
                     label="Cloud & OAuth"
@@ -371,7 +374,7 @@ export function ScratchpadPane() {
                 disabled={modelDisabled}
                 placeholder={modelPlaceholder}
                 onChange={(e) => setComposerModel(e.target.value)}
-                className="w-44 sm:w-52 bg-transparent hover:bg-surface-hover focus:bg-sunken/70 disabled:opacity-40 disabled:pointer-events-none border border-transparent hover:border-border-subtle focus:border-border rounded-md px-2 py-1 text-xs font-mono text-ink-secondary focus:text-ink placeholder:text-ink-muted transition-colors"
+                className="w-44 sm:w-52 bg-transparent hover:bg-surface-hover focus:bg-sunken/70 disabled:opacity-40 disabled:pointer-events-none border border-transparent hover:border-border-subtle focus:border-border rounded-md px-2 py-1 text-xs font-mono text-ink-secondary focus:text-ink placeholder:text-ink-muted transition-colors duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none"
               />
               <datalist id="scratchpad-model-options">
                 {modelSuggestions.map((m) => (
@@ -392,13 +395,10 @@ export function ScratchpadPane() {
                 disabled={!composerPrompt.trim() || submitting}
                 aria-busy={submitting}
                 aria-label="Run prompt"
-                className="h-9 sm:h-7 px-3.5 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground disabled:bg-surface-hover disabled:text-ink-muted disabled:border disabled:border-border-subtle disabled:pointer-events-none text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                className={`h-9 sm:h-7 px-3.5 rounded-md bg-primary hover:bg-primary/90 focus-visible:bg-primary/90 text-primary-foreground disabled:bg-surface-hover disabled:text-ink-muted disabled:border disabled:border-border-subtle disabled:pointer-events-none text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 ${BTN_MOTION}`}
               >
                 {submitting ? (
-                  <Loader2
-                    data-icon="inline-start"
-                    className="w-3 h-3 animate-spin motion-reduce:animate-none"
-                  />
+                  <Spinner data-icon="inline-start" size="xs" />
                 ) : (
                   <Play
                     data-icon="inline-start"
@@ -418,7 +418,7 @@ export function ScratchpadPane() {
           <div
             role="alert"
             data-slot="card"
-            className="max-w-4xl mx-auto rounded-lg bg-error/10 border border-error/30 px-3.5 py-3 flex items-start justify-between gap-3 flex-wrap text-xs text-ink"
+            className="ui-enter-notice max-w-4xl mx-auto rounded-lg bg-error/10 border border-error/30 px-3.5 py-3 flex items-start justify-between gap-3 flex-wrap text-xs text-ink"
           >
             <div className="flex items-start gap-2.5 min-w-0 flex-1">
               <AlertTriangle className="w-4 h-4 text-error shrink-0 mt-0.5" />
@@ -437,7 +437,7 @@ export function ScratchpadPane() {
                 <button
                   type="button"
                   onClick={reloadSelectedIntoComposer}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-surface-raised hover:bg-surface-hover border border-border hover:border-border-bright text-[11px] text-ink cursor-pointer transition-colors"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-surface-raised hover:bg-surface-hover focus-visible:bg-surface-hover border border-border hover:border-border-bright focus-visible:border-border-bright text-[11px] text-ink cursor-pointer ${BTN_MOTION}`}
                 >
                   <RotateCcw className="w-3 h-3" />
                   <span>Reload into Composer</span>
@@ -447,7 +447,7 @@ export function ScratchpadPane() {
                 <button
                   type="button"
                   onClick={() => setSettingsOpen(true)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-surface-raised hover:bg-surface-hover border border-border hover:border-border-bright text-[11px] text-ink cursor-pointer transition-colors"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-surface-raised hover:bg-surface-hover focus-visible:bg-surface-hover border border-border hover:border-border-bright focus-visible:border-border-bright text-[11px] text-ink cursor-pointer ${BTN_MOTION}`}
                 >
                   <Settings className="w-3 h-3" />
                   <span>Open Settings</span>
@@ -460,9 +460,17 @@ export function ScratchpadPane() {
         {!renderedMd ? (
           isSelectedActive ? (
             <article
+              key={selectedRunId ?? "waiting"}
               data-slot="card"
-              className="max-w-4xl mx-auto rounded-lg bg-surface border border-border overflow-hidden"
+              className="ui-enter-fade max-w-4xl mx-auto rounded-lg bg-surface border border-border overflow-hidden"
             >
+              <ProgressBar
+                value={null}
+                tone="accent"
+                size="xs"
+                label="Streaming response"
+                className="rounded-none"
+              />
               {selectedRun && (
                 <div
                   data-slot="card-header"
@@ -493,10 +501,14 @@ export function ScratchpadPane() {
               )}
               <div
                 data-slot="card-content"
-                className="p-4 sm:p-5 flex items-center gap-2 text-xs font-mono text-ink-secondary"
+                aria-busy="true"
+                className="p-4 sm:p-5 space-y-3"
               >
-                <span className="inline-block w-1.5 h-4 bg-accent/35 motion-safe:animate-pulse rounded-[1px]" />
-                <span>Waiting for first streamed token from Pixel 7 Pro...</span>
+                <div className="flex items-center gap-2 text-xs font-mono text-ink-secondary">
+                  <span className="inline-block w-1.5 h-4 bg-accent/35 motion-safe:animate-status-pulse rounded-[1px]" />
+                  <span>Waiting for first streamed token from Pixel 7 Pro...</span>
+                </div>
+                <Skeleton variant="text" lines={3} className="max-w-2xl" />
               </div>
             </article>
           ) : (
@@ -522,16 +534,16 @@ export function ScratchpadPane() {
                     key={pill.label}
                     type="button"
                     onClick={() => applySuggestion(pill)}
-                    className="group inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface hover:bg-surface-hover border border-border hover:border-border-bright text-xs text-ink-secondary hover:text-ink cursor-pointer transition-colors"
+                    className={`group inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover border border-border hover:border-border-bright focus-visible:border-border-bright text-xs text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer ${BTN_MOTION}`}
                   >
                     {pill.icon === "sparkles" && (
-                      <Sparkles className="w-3.5 h-3.5 text-ink-muted group-hover:text-accent shrink-0 transition-colors" />
+                      <Sparkles className="w-3.5 h-3.5 text-ink-muted group-hover:text-accent group-focus-visible:text-accent shrink-0 transition-colors duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none" />
                     )}
                     {pill.icon === "terminal" && (
-                      <Terminal className="w-3.5 h-3.5 text-ink-muted group-hover:text-accent shrink-0 transition-colors" />
+                      <Terminal className="w-3.5 h-3.5 text-ink-muted group-hover:text-accent group-focus-visible:text-accent shrink-0 transition-colors duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none" />
                     )}
                     {pill.icon === "storage" && (
-                      <HardDrive className="w-3.5 h-3.5 text-ink-muted group-hover:text-accent shrink-0 transition-colors" />
+                      <HardDrive className="w-3.5 h-3.5 text-ink-muted group-hover:text-accent group-focus-visible:text-accent shrink-0 transition-colors duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none" />
                     )}
                     <span>{pill.label}</span>
                     <span className="px-1.5 py-px rounded-full bg-sunken border border-border-subtle text-[9px] font-mono text-ink-muted">
@@ -549,9 +561,19 @@ export function ScratchpadPane() {
           )
         ) : (
           <article
+            key={selectedRunId ?? "output"}
             data-slot="card"
-            className="max-w-4xl mx-auto rounded-lg bg-surface border border-border overflow-hidden"
+            className="ui-enter-fade max-w-4xl mx-auto rounded-lg bg-surface border border-border overflow-hidden"
           >
+            {isSelectedActive && (
+              <ProgressBar
+                value={null}
+                tone="accent"
+                size="xs"
+                label="Streaming response"
+                className="rounded-none"
+              />
+            )}
             {selectedRun && (
               <div
                 data-slot="card-header"
@@ -582,7 +604,7 @@ export function ScratchpadPane() {
                     onClick={reloadSelectedIntoComposer}
                     aria-label="Reload prompt into composer"
                     title="Reload prompt into composer"
-                    className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-surface hover:bg-surface-hover border border-border-subtle hover:border-border text-[10px] font-mono text-ink-muted hover:text-ink cursor-pointer transition-colors"
+                    className={`ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover border border-border-subtle hover:border-border focus-visible:border-border text-[10px] font-mono text-ink-muted hover:text-ink focus-visible:text-ink cursor-pointer ${BTN_MOTION}`}
                   >
                     <RotateCcw className="w-2.5 h-2.5" />
                     <span className="hidden sm:inline">Reuse</span>
@@ -602,7 +624,7 @@ export function ScratchpadPane() {
                   aria-label="Streaming response in progress"
                   className="mt-3 pt-2.5 border-t border-border-subtle inline-flex items-center gap-1.5 text-[11px] font-mono text-accent/75"
                 >
-                  <span className="inline-block w-1.5 h-3.5 bg-accent/35 motion-safe:animate-pulse rounded-[1px]" />
+                  <span className="inline-block w-1.5 h-3.5 bg-accent/35 motion-safe:animate-status-pulse rounded-[1px]" />
                   <span>streaming...</span>
                 </div>
               )}
