@@ -56,6 +56,7 @@ function jsonResponse(data: unknown, status = 200): Response {
 
 interface MockDaemonOptions {
   initialRuns?: Run[];
+  onGetRuns?: () => Promise<Response> | Response;
   onCreateRun?: (body: unknown) => Promise<Response> | Response;
   onCancelRun?: (id: string) => Promise<Response> | Response;
 }
@@ -110,6 +111,9 @@ function setupMockDaemon(options: MockDaemonOptions = {}) {
       });
     }
     if (path === "/api/runs" && method === "GET") {
+      if (options.onGetRuns) {
+        return options.onGetRuns();
+      }
       const query = parsed.searchParams.get("q") || "";
       return jsonResponse(runs.filter((run) => run.prompt.includes(query)));
     }
@@ -940,5 +944,362 @@ describe("ScratchpadPane", () => {
       }),
     );
     expect(textarea).toHaveFocus();
+  });
+
+  it("coalesces burst tokens across split fences and tables via rAF, drains synchronously on completion, highlights settled code, and cancels stale frames on switch", async () => {
+    const rafQueue: Array<{ id: number; cb: FrameRequestCallback }> = [];
+    let nextRafId = 1;
+    const rafSpy = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((cb) => {
+        const id = nextRafId++;
+        rafQueue.push({ id, cb });
+        return id;
+      });
+    const cancelRafSpy = vi
+      .spyOn(window, "cancelAnimationFrame")
+      .mockImplementation((id) => {
+        const idx = rafQueue.findIndex((item) => item.id === id);
+        if (idx >= 0) rafQueue.splice(idx, 1);
+      });
+
+    const other: Run = { ...saved, id: "other-run", prompt: "Second exchange" };
+    const { pad, ws } = await openPad(
+      { ...saved, status: "running", duration_ms: 0 },
+      other,
+    );
+
+    const article = pad.getByRole("article", { name: "Assistant" });
+
+    // Burst split fence + table tokens in one tick: first token paints immediately, rest buffer.
+    act(() => {
+      ws.emitOpen();
+      ws.emitFrame({ type: "log", stream: "token", line: "| Host | State |\n" });
+      ws.emitFrame({ type: "log", stream: "token", line: "| --- | --- |\n| pixel7 | ok |\n\n" });
+      ws.emitFrame({ type: "log", stream: "token", line: "```ts\nconst answer: " });
+      ws.emitFrame({ type: "log", stream: "token", line: "number = 42;\n```" });
+    });
+
+    // Only one animation frame scheduled for the whole burst.
+    expect(rafQueue).toHaveLength(1);
+    expect(rafSpy).toHaveBeenCalledTimes(1);
+    expect(article).not.toHaveTextContent("const answer");
+
+    // Flush the single animation frame -> streaming Markdown renders escaped code (no hljs yet).
+    act(() => {
+      const next = rafQueue.shift()!;
+      next.cb(16);
+    });
+    const liveCode = article.querySelector("pre > code");
+    expect(liveCode).not.toBeNull();
+    expect(liveCode?.classList.contains("hljs")).toBe(false);
+    expect(liveCode?.textContent).toBe("const answer: number = 42;");
+    expect(
+      article.querySelector('button.md-copy-btn[data-copy-code="1"]'),
+    ).not.toBeNull();
+    expect(within(article).getByText("pixel7")).toBeVisible();
+
+    // Send another burst + finish in the same tick -> drains synchronously without waiting for rAF.
+    act(() => {
+      ws.emitFrame({ type: "log", stream: "token", line: "\n\nFinal " });
+      ws.emitFrame({ type: "log", stream: "token", line: "summary<script>bad()</script>" });
+      ws.emitFrame({ type: "status", status: "done", duration_ms: 55 });
+    });
+    expect(cancelRafSpy).toHaveBeenCalled();
+    expect(article).toHaveTextContent("Final summary");
+    expect(article.querySelector("script")).toBeNull();
+    const settledCode = article.querySelector("pre > code");
+    expect(settledCode?.classList.contains("hljs")).toBe(true);
+    expect(settledCode?.classList.contains("language-ts")).toBe(true);
+
+    // Switch runs while a rAF frame is pending -> stale frame is cancelled and never leaks.
+    const liveRun2: Run = { ...saved, id: "live-2", status: "running", duration_ms: 0 };
+    fireEvent.click(screen.getByLabelText(/Select run anthropic: Second/));
+    const wsOther = MockWebSocket.instances[1];
+    act(() => {
+      wsOther.emitOpen();
+      wsOther.emitFrame({ type: "log", stream: "token", line: "First chunk" });
+      wsOther.emitFrame({ type: "log", stream: "token", line: " STALE_LEAK" });
+    });
+    expect(rafQueue.length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(screen.getByLabelText(/Select run anthropic: # Literal/));
+    expect(rafQueue).toHaveLength(0);
+    expect(pad.queryByText(/STALE_LEAK/)).toBeNull();
+    expect(liveRun2.id).toBe("live-2");
+  });
+
+  it("follows live output at 24px, pauses at 25px, preserves position through appends/resize, opens history at top, and resumes on Jump to latest", async () => {
+    const resizeCallbacks: ResizeObserverCallback[] = [];
+    class ControllableResizeObserver {
+      private cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+        resizeCallbacks.push(cb);
+      }
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+      trigger() {
+        this.cb([], this as unknown as ResizeObserver);
+      }
+    }
+    const origRO = window.ResizeObserver;
+    vi.stubGlobal("ResizeObserver", ControllableResizeObserver);
+
+    try {
+      const historyRun: Run = {
+        ...saved,
+        id: "history-long",
+        prompt: "Long history prompt",
+        status: "done",
+        duration_ms: 80,
+      };
+      const liveRun: Run = {
+        ...saved,
+        id: "live-long",
+        prompt: "Long live prompt",
+        status: "running",
+        duration_ms: 0,
+      };
+
+      const { pad, ws } = await openPad(historyRun, liveRun);
+      const getViewport = () =>
+        screen
+          .getByLabelText("LLM Scratchpad")
+          .querySelector<HTMLDivElement>(".overflow-y-auto")!;
+
+      const mockMetrics = (
+        el: HTMLDivElement,
+        metrics: { scrollHeight: number; clientHeight: number },
+      ) => {
+        Object.defineProperty(el, "scrollHeight", {
+          configurable: true,
+          get: () => metrics.scrollHeight,
+        });
+        Object.defineProperty(el, "clientHeight", {
+          configurable: true,
+          get: () => metrics.clientHeight,
+        });
+      };
+
+      // 1. Completed history opens at scrollTop=0 even across multi-frame replays.
+      const histMetrics = { scrollHeight: 1200, clientHeight: 400 };
+      const histViewport = getViewport();
+      mockMetrics(histViewport, histMetrics);
+      act(() => {
+        ws.emitOpen();
+        ws.emitFrame({ type: "log", stream: "token", line: "Paragraph 1\n\n" });
+        ws.emitFrame({ type: "status", status: "done", duration_ms: 80 });
+      });
+      expect(histViewport.scrollTop).toBe(0);
+      expect(
+        pad.getByRole("button", { name: "Jump to latest response" }),
+      ).toBeVisible();
+
+      // 2. Switching to a live run starts following at the bottom.
+      fireEvent.click(screen.getByLabelText(/Select run anthropic: Long live/));
+      const liveWs = MockWebSocket.instances[1];
+      const liveViewport = getViewport();
+      const liveMetrics = { scrollHeight: 1000, clientHeight: 400 };
+      mockMetrics(liveViewport, liveMetrics);
+
+      act(() => {
+        liveWs.emitOpen();
+        liveWs.emitFrame({ type: "log", stream: "token", line: "Line 1\n" });
+      });
+      expect(liveViewport.scrollTop).toBe(600);
+      expect(
+        pad.queryByRole("button", { name: "Jump to latest response" }),
+      ).toBeNull();
+
+      // 3. Programmatic layout shrink (e.g. composer growth) while following re-aligns without pausing.
+      liveMetrics.clientHeight = 340;
+      act(() => {
+        fireEvent.scroll(liveViewport);
+      });
+      expect(liveViewport.scrollTop).toBe(660);
+      expect(
+        pad.queryByRole("button", { name: "Jump to latest response" }),
+      ).toBeNull();
+
+      // 4. Scrolling up 24px stays within threshold -> still following.
+      liveMetrics.clientHeight = 400;
+      liveMetrics.scrollHeight = 1000;
+      liveViewport.scrollTop = 576; // 1000 - 400 - 576 = 24
+      fireEvent.scroll(liveViewport);
+      expect(
+        pad.queryByRole("button", { name: "Jump to latest response" }),
+      ).toBeNull();
+
+      // New token while within 24px snaps back to bottom.
+      liveMetrics.scrollHeight = 1100;
+      act(() => {
+        liveWs.emitFrame({ type: "log", stream: "token", line: "Line 2\n" });
+      });
+      await waitFor(() => {
+        expect(liveViewport.scrollTop).toBe(700);
+      });
+
+      // 5. Scrolling up 25px pauses following and reveals transform/opacity Jump to latest pill.
+      liveViewport.scrollTop = 675; // 1100 - 400 - 675 = 25 > 24
+      fireEvent.scroll(liveViewport);
+      const jumpBtn = pad.getByRole("button", {
+        name: "Jump to latest response",
+      });
+      expect(jumpBtn).toBeVisible();
+      expect(jumpBtn.className).toContain("ui-enter-toast");
+      expect(jumpBtn.className).toContain("motion-reduce:transition-none");
+
+      // Further tokens and viewport resize preserve reading position at 675.
+      liveMetrics.scrollHeight = 1400;
+      act(() => {
+        liveWs.emitFrame({ type: "log", stream: "token", line: "Line 3\n" });
+      });
+      liveMetrics.clientHeight = 350;
+      act(() => {
+        resizeCallbacks.forEach((cb) => cb([], {} as ResizeObserver));
+      });
+      expect(liveViewport.scrollTop).toBe(675);
+      expect(
+        pad.getByRole("button", { name: "Jump to latest response" }),
+      ).toBeVisible();
+
+      // 6. Activating Jump to latest snaps to bottom, hides pill, and resumes following.
+      fireEvent.click(jumpBtn);
+      expect(liveViewport.scrollTop).toBe(1050);
+      expect(
+        pad.queryByRole("button", { name: "Jump to latest response" }),
+      ).toBeNull();
+
+      liveMetrics.scrollHeight = 1600;
+      act(() => {
+        liveWs.emitFrame({ type: "status", status: "done", duration_ms: 90 });
+      });
+      expect(liveViewport.scrollTop).toBe(1250);
+    } finally {
+      vi.stubGlobal("ResizeObserver", origRO);
+    }
+  });
+
+  it("shows refined queued/connecting/waiting/streaming/done states, ticks elapsed outside aria-live, and polishes loading/empty/list-error states", async () => {
+    let resolveRuns!: (res: Response) => void;
+    let runsCalls = 0;
+    setupMockDaemon({
+      onGetRuns: () => {
+        runsCalls += 1;
+        if (runsCalls === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveRuns = resolve;
+          });
+        }
+        if (runsCalls === 2) {
+          return jsonResponse({ error: "runs query failed" }, 500);
+        }
+        return jsonResponse([]);
+      },
+    });
+
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>,
+    );
+
+    const scratchpad = screen.getByLabelText("LLM Scratchpad");
+    const pad = within(scratchpad);
+
+    // 1. Initial load pending -> loading indicator + 3 skeletons, composer remains usable.
+    const loadingBox = pad.getByLabelText("Loading recent runs");
+    expect(loadingBox).toHaveAttribute("aria-busy", "true");
+    expect(loadingBox.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(3);
+    expect(pad.getByLabelText("Prompt input")).toBeEnabled();
+
+    // Resolve initial load with empty list -> polished empty state with starters retained.
+    act(() => {
+      resolveRuns(jsonResponse([]));
+    });
+    expect(await pad.findByText("No run selected")).toBeVisible();
+    expect(pad.getByText("Test Echo")).toBeVisible();
+    expect(pad.getByText("Phone Sysinfo")).toBeVisible();
+    expect(pad.getByText("Storage & Memory")).toBeVisible();
+
+    // 2. Refresh failure while health is OK -> surfaces Retry alert instead of blank success.
+    fireEvent.click(screen.getByRole("button", { name: "Refresh runs" }));
+    const errAlert = await pad.findByRole("alert");
+    expect(errAlert).toHaveTextContent(/runs query failed/i);
+    fireEvent.click(within(errAlert).getByRole("button", { name: "Retry" }));
+    await waitFor(() => {
+      expect(pad.queryByRole("alert")).toBeNull();
+    });
+  });
+
+  it("ticks active elapsed time outside aria-live, distinguishes queued/waiting/streaming cues, and announces completion without per-token live-region spam", async () => {
+    vi.useFakeTimers();
+    setupMockDaemon({
+      initialRuns: [{ ...saved, status: "queued", duration_ms: 0 }],
+    });
+
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const scratchpad = screen.getByLabelText("LLM Scratchpad");
+    const pad = within(scratchpad);
+    const ws = MockWebSocket.instances[0];
+    const statusEl = pad.getByRole("status");
+    const article = pad.getByRole("article", { name: "Assistant" });
+
+    // Queued state + aria-busy + ticking elapsed outside role="status"
+    expect(statusEl).toHaveTextContent("queued");
+    expect(statusEl).toHaveAttribute("aria-live", "polite");
+    expect(article).toHaveTextContent("Queued on daemon");
+    expect(article.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(pad.getByLabelText("Elapsed 0s")).toHaveTextContent("0s");
+    expect(statusEl).not.toHaveTextContent("0s");
+
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(pad.getByLabelText("Elapsed 2s")).toHaveTextContent("2s");
+    expect(statusEl).not.toHaveTextContent("2s");
+
+    // Transition to running (waiting for first token)
+    act(() => {
+      ws.emitOpen();
+      ws.emitFrame({ type: "status", status: "running" });
+    });
+    expect(statusEl).toHaveTextContent("running");
+    expect(article).toHaveTextContent("Waiting for streamed output");
+
+    // First token enters streaming -> status shows single Streaming cue, subsequent tokens do not mutate status text.
+    act(() => {
+      ws.emitFrame({ type: "log", stream: "token", line: "Hello " });
+    });
+    const streamingStatusText = statusEl.textContent;
+    expect(pad.getByLabelText("Streaming response in progress")).toBeVisible();
+    expect(article.querySelector('[aria-busy="true"]')).not.toBeNull();
+
+    act(() => {
+      ws.emitFrame({ type: "log", stream: "token", line: "world!" });
+      vi.advanceTimersByTime(1000);
+    });
+    expect(statusEl.textContent).toBe(streamingStatusText);
+    expect(pad.getByLabelText("Elapsed 3s")).toBeVisible();
+
+    // Completion clears aria-busy, stops live elapsed, and announces final done + duration once.
+    act(() => {
+      ws.emitFrame({ type: "status", status: "done", duration_ms: 3120 });
+    });
+    expect(statusEl).toHaveTextContent("done · 3.1s");
+    expect(article.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(pad.queryByLabelText(/^Elapsed /)).toBeNull();
   });
 });

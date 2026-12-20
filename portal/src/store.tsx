@@ -53,6 +53,8 @@ export interface AppContextValue {
   pluginsInfo: PluginsListResponse;
 
   runs: Run[];
+  initialRunsPending: boolean;
+  runsErr: string | null;
   searchQuery: string;
   setSearchQuery: (q: string) => void;
   statusFilter: StatusFilter;
@@ -145,6 +147,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [pluginsInfo, setPluginsInfo] = useState<PluginsListResponse>(EMPTY_PLUGINS_LIST);
 
   const [runs, setRuns] = useState<Run[]>([]);
+  const [initialRunsPending, setInitialRunsPending] = useState(true);
+  const [runsErr, setRunsErr] = useState<string | null>(null);
   const [searchQuery, setSearchQueryState] = useState("");
   const searchQueryRef = useRef("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -170,11 +174,70 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const activeWsRef = useRef<WebSocket | null>(null);
+  const tokenBufferRef = useRef("");
+  const tokenRafRef = useRef<number | null>(null);
+  const tokenStreamWsRef = useRef<WebSocket | null>(null);
   const authPollGenRef = useRef(0);
   const authPollTimerRef = useRef<number | null>(null);
   const nextUidRef = useRef(1);
 
   const nextUid = useCallback(() => nextUidRef.current++, []);
+
+  const cancelPendingTokenFlush = useCallback(() => {
+    if (tokenRafRef.current !== null) {
+      window.cancelAnimationFrame(tokenRafRef.current);
+      tokenRafRef.current = null;
+    }
+    tokenBufferRef.current = "";
+    tokenStreamWsRef.current = null;
+  }, []);
+
+  const flushPendingTokens = useCallback((expectedWs?: WebSocket | null) => {
+    if (tokenRafRef.current !== null) {
+      window.cancelAnimationFrame(tokenRafRef.current);
+      tokenRafRef.current = null;
+    }
+    if (expectedWs && activeWsRef.current !== expectedWs) {
+      tokenBufferRef.current = "";
+      tokenStreamWsRef.current = null;
+      return;
+    }
+    const chunk = tokenBufferRef.current;
+    tokenBufferRef.current = "";
+    tokenStreamWsRef.current = null;
+    if (chunk) {
+      setStreamOutput((prev) => prev + chunk);
+    }
+  }, []);
+
+  const enqueueStreamToken = useCallback((ws: WebSocket, piece: string) => {
+    if (!piece) return;
+    const armFrame = () => {
+      tokenRafRef.current = window.requestAnimationFrame(() => {
+        tokenRafRef.current = null;
+        if (activeWsRef.current !== ws || tokenStreamWsRef.current !== ws) {
+          tokenBufferRef.current = "";
+          tokenStreamWsRef.current = null;
+          return;
+        }
+        const buffered = tokenBufferRef.current;
+        tokenBufferRef.current = "";
+        if (buffered) {
+          setStreamOutput((prev) => prev + buffered);
+          armFrame();
+        } else {
+          tokenStreamWsRef.current = null;
+        }
+      });
+    };
+    if (tokenRafRef.current === null) {
+      tokenStreamWsRef.current = ws;
+      setStreamOutput((prev) => prev + piece);
+      armFrame();
+    } else {
+      tokenBufferRef.current += piece;
+    }
+  }, []);
 
   const updateWsStatus = useCallback((next: string) => {
     wsStatusRef.current = next;
@@ -182,6 +245,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const resetSelection = useCallback((id: string | null, record?: Run) => {
+    cancelPendingTokenFlush();
     const socket = activeWsRef.current;
     activeWsRef.current = null;
     socket?.close();
@@ -192,13 +256,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setStreamOutput("");
     setTerminalLines([]);
     updateWsStatus(id ? "connecting" : "idle");
-  }, [updateWsStatus]);
+  }, [cancelPendingTokenFlush, updateWsStatus]);
 
   const setBaseUrl = useCallback((url: string) => {
     const cleaned = api.cleanBaseUrl(url);
     if (cleaned !== baseUrlRef.current) {
       resetSelection(null);
       setRuns([]);
+      setRunsErr(null);
+      setInitialRunsPending(true);
     }
     baseUrlRef.current = cleaned;
     setBaseUrlState(cleaned);
@@ -301,10 +367,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (overrideQuery?: string, overrideBase?: string) => {
       const base = overrideBase ?? baseUrlRef.current;
       const q = overrideQuery ?? searchQueryRef.current;
+      const request = ++listRequest.current;
       try {
-        const request = ++listRequest.current;
         const list = await api.getRuns(base, q);
         if (request !== listRequest.current || base !== baseUrlRef.current) return;
+        setRunsErr(null);
+        setInitialRunsPending(false);
         setRuns(list);
         const id = selectedRunIdRef.current;
         if (!id && list.length > 0) {
@@ -326,8 +394,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             });
           }
         }
-      } catch {
-        // ignore transient error
+      } catch (err) {
+        if (request !== listRequest.current || base !== baseUrlRef.current) return;
+        setRunsErr(err instanceof Error ? err.message : String(err));
+        setInitialRunsPending(false);
       }
     },
     [],
@@ -358,7 +428,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const parsed = JSON.parse(ev.data) as StreamEvent;
           if (parsed.type === "log") {
             if (parsed.stream === "token") {
-              setStreamOutput((prev) => prev + (parsed.line ?? ""));
+              enqueueStreamToken(ws, parsed.line ?? "");
             } else {
               const lineUid = nextUid();
               setTerminalLines((prev) => [
@@ -375,6 +445,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           } else if (parsed.type === "status") {
             const nextStatus = parsed.status?.trim();
             if (!nextStatus) return;
+            if (isOutcome(nextStatus)) {
+              flushPendingTokens(ws);
+            }
             updateWsStatus(nextStatus);
             setSelectedRun((prev) =>
               prev?.id === runId
@@ -412,15 +485,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       ws.onerror = () => {
         if (activeWsRef.current !== ws) return;
+        flushPendingTokens(ws);
         if (!isOutcome(wsStatusRef.current)) updateWsStatus("error");
       };
 
       ws.onclose = () => {
         if (activeWsRef.current !== ws) return;
+        flushPendingTokens(ws);
         if (!isOutcome(wsStatusRef.current)) updateWsStatus("closed");
       };
     },
-    [nextUid, refreshRuns, refreshTelemetry, resetSelection, updateWsStatus],
+    [
+      enqueueStreamToken,
+      flushPendingTokens,
+      nextUid,
+      refreshRuns,
+      refreshTelemetry,
+      resetSelection,
+      updateWsStatus,
+    ],
   );
   openRunStreamRef.current = openRunStream;
 
@@ -670,6 +753,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 10_000);
     return () => {
       window.clearInterval(id);
+      cancelPendingTokenFlush();
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
@@ -684,7 +768,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
     };
-  }, [refreshHealth, refreshTelemetry, syncAll]);
+  }, [cancelPendingTokenFlush, refreshHealth, refreshTelemetry, syncAll]);
 
   // Global keyboard shortcuts (Ctrl+K Palette, Ctrl+B Sidebar, Esc closes top-most overlay)
   useEffect(() => {
@@ -749,6 +833,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     pluginsInfo,
 
     runs,
+    initialRunsPending,
+    runsErr,
     searchQuery,
     setSearchQuery,
     statusFilter,

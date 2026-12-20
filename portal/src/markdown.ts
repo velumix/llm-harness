@@ -58,26 +58,62 @@ function escapeHtml(raw: string): string {
     .replaceAll("'", "&#39;");
 }
 
-const marked = new Marked({
+function renderCodeBlock(
+  text: string,
+  lang: string | undefined,
+  highlight: boolean,
+): string {
+  const rawLang = (lang ?? "").trim().split(/\s+/)[0] ?? "";
+  const language = rawLang && hljs.getLanguage(rawLang) ? rawLang : undefined;
+  const body = highlight
+    ? language
+      ? hljs.highlight(text, { language }).value
+      : hljs.highlightAuto(text).value
+    : escapeHtml(text);
+  const cls = highlight
+    ? language
+      ? `hljs language-${language}`
+      : "hljs"
+    : language
+      ? `language-${language}`
+      : "";
+  const label = escapeHtml(language ?? (rawLang || "code"));
+  const codeAttr = cls ? ` class="${cls}"` : "";
+  return `<div class="md-code-block"><div class="md-code-header"><span class="md-code-lang">${label}</span><button type="button" class="md-copy-btn" data-copy-code="1" aria-label="Copy code">Copy</button></div><pre><code${codeAttr}>${body}</code></pre></div>`;
+}
+
+const markedSettled = new Marked({
   gfm: true,
   breaks: false,
   renderer: {
     code({ text, lang }) {
-      const rawLang = (lang ?? "").trim().split(/\s+/)[0] ?? "";
-      const language = rawLang && hljs.getLanguage(rawLang) ? rawLang : undefined;
-      const highlighted = language
-        ? hljs.highlight(text, { language }).value
-        : hljs.highlightAuto(text).value;
-      const cls = language ? `hljs language-${language}` : "hljs";
-      const label = escapeHtml(language ?? (rawLang || "code"));
-      return `<div class="md-code-block"><div class="md-code-header"><span class="md-code-lang">${label}</span><button type="button" class="md-copy-btn" data-copy-code="1" aria-label="Copy code">Copy</button></div><pre><code class="${cls}">${highlighted}</code></pre></div>`;
+      return renderCodeBlock(text, lang, true);
     },
   },
 });
 
-export function renderMarkdownSafe(raw: string): string {
+const markedStreaming = new Marked({
+  gfm: true,
+  breaks: false,
+  renderer: {
+    code({ text, lang }) {
+      return renderCodeBlock(text, lang, false);
+    },
+  },
+});
+
+export interface RenderMarkdownOptions {
+  /** Skip highlight.js work while live tokens are still arriving; reparse settled text on completion. */
+  streaming?: boolean;
+}
+
+export function renderMarkdownSafe(
+  raw: string,
+  options?: RenderMarkdownOptions,
+): string {
   if (!raw) return "";
-  const html = marked.parse(raw, { async: false });
+  const parser = options?.streaming ? markedStreaming : markedSettled;
+  const html = parser.parse(raw, { async: false });
   return DOMPurify.sanitize(typeof html === "string" ? html : "", {
     USE_PROFILES: { html: true },
     ADD_TAGS: ["button"],
