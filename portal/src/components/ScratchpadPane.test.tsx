@@ -110,7 +110,8 @@ function setupMockDaemon(options: MockDaemonOptions = {}) {
       });
     }
     if (path === "/api/runs" && method === "GET") {
-      return jsonResponse([...runs]);
+      const query = parsed.searchParams.get("q") || "";
+      return jsonResponse(runs.filter((run) => run.prompt.includes(query)));
     }
     if (path === "/api/runs" && method === "POST") {
       const payload = body as {
@@ -196,7 +197,7 @@ function setupMockDaemon(options: MockDaemonOptions = {}) {
   return { fetchMock, createRequests, cancelRequests, runs };
 }
 
-describe("ScratchpadPane composer flow", () => {
+describe("ScratchpadPane", () => {
   beforeEach(() => {
     window.localStorage.clear();
     MockWebSocket.instances = [];
@@ -214,7 +215,251 @@ describe("ScratchpadPane composer flow", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  const saved: Run = {
+    id: "history",
+    mode: "llm",
+    provider: "anthropic",
+    model: "claude-sonnet-4-5-20250929",
+    prompt: "# Literal heading\n  <b>literal markup</b>",
+    created_at: "2026-12-20T12:34:56Z",
+    duration_ms: 42,
+    status: "done",
+  };
+
+  async function openPad(...initialRuns: Run[]) {
+    const daemon = setupMockDaemon({ initialRuns });
+    render(<AppProvider><App /></AppProvider>);
+    await screen.findByText("harness-phone · tester@example.com");
+    const pad = within(screen.getByLabelText("LLM Scratchpad"));
+    return { ...daemon, pad, ws: MockWebSocket.instances[0] };
+  }
+
+  it("shows one literal prompt and a stable assistant article during replay, then an empty success", async () => {
+    const { pad, ws } = await openPad(saved);
+    const prompt = pad.getByRole("region", { name: "You" });
+    expect(prompt.querySelector("p")?.textContent).toBe(saved.prompt);
+    expect(prompt.querySelector("b, h1")).toBeNull();
+    expect(pad.getByText(saved.model)).toBeVisible();
+    expect(pad.getByText("12:34:56")).toBeVisible();
+    expect(pad.getByText("anthropic")).toBeVisible();
+    const status = pad.getByRole("status");
+    expect(status).toHaveTextContent("done · 42ms");
+    expect(status).toHaveTextContent("Replaying");
+    const article = pad.getByRole("article", { name: "Assistant" });
+    expect(within(article).getByLabelText("Copy Markdown output")).toBeDisabled();
+    expect(pad.queryByText(/No Markdown output/)).toBeNull();
+    await act(async () => {
+      ws.emitOpen();
+      ws.emitFrame({ type: "status", status: "done" });
+    });
+    expect(pad.getByRole("article")).toBe(article);
+    expect(status).not.toHaveTextContent("Replaying");
+    expect(article).toHaveTextContent("No Markdown output recorded for this run.");
+  });
+
+  it("copies prompt, raw partial Markdown and individual code blocks with scoped, timed feedback", async () => {
+    const { pad, ws } = await openPad({ ...saved, status: "running", duration_ms: 0 });
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    const article = pad.getByRole("article");
+    expect(article.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(3);
+    const raw = "**Answer**\n\n```ts\nconst a = 1;\n```\n\n```sh\necho hi\n```";
+    act(() => {
+      ws.emitOpen();
+      ws.emitFrame({ type: "log", stream: "token", line: raw });
+    });
+    expect(pad.getByRole("article")).toBe(article);
+    expect(pad.getByLabelText("Streaming response in progress")).toBeVisible();
+    expect(article.closest("[aria-live]")).toBeNull();
+    const prompt = pad.getByLabelText("Copy prompt");
+    const output = pad.getByLabelText("Copy Markdown output");
+    const blocks = () => within(article).getAllByLabelText("Copy code");
+    let accept!: () => void;
+    write.mockImplementationOnce(() => new Promise<void>((resolve) => { accept = resolve; }));
+    vi.useFakeTimers();
+    fireEvent.click(prompt);
+    expect(prompt).not.toHaveTextContent("Copied");
+    expect(prompt).toHaveAttribute("aria-busy", "true");
+    await act(async () => {
+      accept();
+      fireEvent.click(output);
+      fireEvent.click(blocks()[1]);
+    });
+    expect(write.mock.calls).toEqual([[saved.prompt], [raw], ["echo hi"]]);
+    expect(prompt).toHaveTextContent("Copied");
+    expect(output).toHaveTextContent("Copied");
+    act(() => ws.emitFrame({ type: "log", stream: "token", line: "\n\nMore" }));
+    expect(blocks()[0]).toHaveTextContent(/^Copy$/);
+    expect(blocks()[1]).toHaveTextContent("Copied");
+    act(() => vi.advanceTimersByTime(1500));
+    for (const button of [prompt, output, ...blocks()]) {
+      expect(button).toHaveTextContent(/^Copy$/);
+    }
+    write.mockRejectedValueOnce(new Error("denied"));
+    await act(async () => { fireEvent.click(blocks()[0]); });
+    expect(blocks()[0]).toHaveTextContent("Copy failed");
+    expect(blocks()[1]).toHaveTextContent(/^Copy$/);
+  });
+
+  it("reports unavailable clipboard support and ignores late writes on selection", async () => {
+    const other = { ...saved, id: "other", prompt: "Another exchange" };
+    const { pad, ws } = await openPad(saved, other);
+    let accept!: () => void;
+    const write = vi.spyOn(navigator.clipboard, "writeText")
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { accept = resolve; }));
+    fireEvent.click(pad.getByLabelText("Copy prompt"));
+    const article = pad.getByRole("article");
+    fireEvent.click(screen.getByLabelText(/Select run anthropic: Another/));
+    await act(async () => {
+      ws.emitFrame({ type: "log", stream: "token", line: "Old text" });
+      accept();
+    });
+    expect(article).not.toBeInTheDocument();
+    expect(pad.queryByText("Old text")).toBeNull();
+    expect(pad.queryByText("Copied")).toBeNull();
+    write.mockRestore();
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard")!;
+    try {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+      await act(async () => { fireEvent.click(pad.getByLabelText("Copy prompt")); });
+      expect(pad.getByLabelText("Copy prompt")).toHaveTextContent("Copy failed");
+    } finally {
+      Object.defineProperty(navigator, "clipboard", clipboard);
+    }
+  });
+
+  it("keeps a filtered-out run's partial answer and recovers a live authentication failure", async () => {
+    const { pad, ws, createRequests } = await openPad({ ...saved, status: "running" });
+    fireEvent.change(screen.getByLabelText("Search runs"), { target: { value: "zzz" } });
+    await screen.findByText("No matching runs");
+    await act(async () => {
+      ws.emitOpen();
+      ws.emitFrame({ type: "log", stream: "token", line: "Partial answer" });
+      ws.emitFrame({ type: "status", status: "failed", error: "401 missing key" });
+      ws.onerror?.(new Event("error"));
+    });
+    const article = within(pad.getByRole("article"));
+    expect(article.getByText("Partial answer")).toBeVisible();
+    const alert = article.getByRole("alert");
+    expect(alert).toHaveTextContent("401 missing key");
+    fireEvent.click(within(alert).getByRole("button", { name: "Reload into Composer" }));
+    expect(pad.getByLabelText("Prompt input")).toHaveValue(saved.prompt);
+    expect(pad.getByLabelText("Prompt input")).toHaveFocus();
+    expect(pad.getByLabelText("Provider")).toHaveValue(saved.provider);
+    expect(pad.getByLabelText("Model")).toHaveValue(saved.model);
+    expect(createRequests).toHaveLength(0);
+    fireEvent.click(within(alert).getByRole("button", { name: "Open Settings" }));
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeVisible();
+  });
+
+  it("reconnects a disconnected exchange without re-posting or duplicating replayed text", async () => {
+    const { pad, ws, createRequests } = await openPad({ ...saved, status: "running" });
+    const token = { type: "log", stream: "token", line: "Partial" };
+    await act(async () => {
+      ws.emitOpen();
+      ws.emitFrame({ type: "status", status: "running" });
+      ws.emitFrame(token);
+      ws.emitFrame({ type: "status" });
+      ws.emitClose(1006);
+    });
+    expect(pad.getByRole("status")).toHaveTextContent("Stream disconnected");
+    expect(pad.getByText("Partial")).toBeVisible();
+    expect(pad.getByLabelText("Stop active run")).toBeEnabled();
+    fireEvent.click(pad.getByRole("button", { name: "Reconnect" }));
+    const replay = MockWebSocket.instances[1];
+    expect(replay.url).toBe(ws.url);
+    await act(async () => {
+      replay.emitOpen();
+      replay.emitFrame(token);
+      replay.emitFrame({ type: "status", status: "done" });
+    });
+    expect(pad.getByText("Partial")).toBeVisible();
+    expect(pad.queryByText("Reconnect")).toBeNull();
+    expect(createRequests).toHaveLength(0);
+  });
+
+  it("detaches old output when switching daemons even if run IDs match", async () => {
+    const { pad, ws, runs } = await openPad(saved);
+    act(() => {
+      ws.emitFrame({ type: "log", stream: "token", line: "First daemon" });
+    });
+    runs[0] = { ...saved, prompt: "Second daemon" };
+    fireEvent.change(screen.getByLabelText("Daemon URL"), {
+      target: { value: "https://second.example.test" },
+    });
+    fireEvent.click(screen.getByLabelText("Sync daemon state"));
+    expect(await pad.findByText("Second daemon")).toBeVisible();
+    expect(ws.closed).toBe(true);
+    expect(pad.queryByText("First daemon")).toBeNull();
+    expect(MockWebSocket.instances[1].url).toContain("second.example.test");
+  });
+
+  it("keeps cancelled partial output without a failure alert, including saved cancellation errors", async () => {
+    const { pad, ws } = await openPad({ ...saved, status: "cancelled", error: "cancelled by user" });
+    expect(pad.queryByRole("alert")).toBeNull();
+    await act(async () => {
+      ws.emitOpen();
+      ws.emitFrame({ type: "log", stream: "token", line: "Partial" });
+      ws.emitFrame({ type: "status", status: "cancelled", error: "cancelled by user" });
+    });
+    expect(pad.getByRole("status")).toHaveTextContent("cancelled");
+    expect(pad.getByText("Partial")).toBeVisible();
+    expect(pad.queryByRole("alert")).toBeNull();
+    expect(pad.queryByText(/No Markdown output/)).toBeNull();
+  });
+
+  it("routes active and empty shell output to Termux and offers only Reload for ordinary failures", async () => {
+    const { pad, ws } = await openPad({ ...saved, mode: "shell", provider: "shell", status: "running" });
+    expect(pad.getByText(/Shell output appears in Termux Console/)).toBeVisible();
+    expect(pad.queryByText(/Waiting for streamed/)).toBeNull();
+    await act(async () => {
+      ws.emitFrame({ type: "status", status: "failed", error: "exit code 2" });
+    });
+    const alert = pad.getByRole("alert");
+    expect(alert).toHaveTextContent("exit code 2");
+    expect(within(alert).queryByText("Open Settings")).toBeNull();
+    fireEvent.click(within(alert).getByText("Reload into Composer"));
+    expect(pad.getByLabelText("Provider")).toHaveValue("shell");
+  });
+
+  it("closes the Runs overlay for selection and Load, preserving drafts until explicit prefill", async () => {
+    const media = vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+      ({ matches: query === "(width < 50rem)" } as MediaQueryList));
+    const { pad, createRequests } = await openPad({ ...saved, id: "first", prompt: "First" }, saved);
+    const editor = pad.getByLabelText("Prompt input");
+    fireEvent.change(editor, { target: { value: "Draft" } });
+    const row = screen.getByLabelText(/Select run anthropic: # Literal/);
+    fireEvent.click(row);
+    expect(media).toHaveBeenCalledWith("(width < 50rem)");
+    expect(screen.queryByLabelText("Job Queue Sidebar")).toBeNull();
+    expect(editor).toHaveValue("Draft");
+    expect(editor).not.toHaveFocus();
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    const selected = screen.getByLabelText(/Select run anthropic: # Literal/);
+    expect(selected).toHaveAttribute("aria-current", "true");
+    fireEvent.click(within(selected.closest("li")!).getByLabelText("Load run into composer"));
+    expect(screen.queryByLabelText("Job Queue Sidebar")).toBeNull();
+    expect(editor).toHaveFocus();
+    expect(editor).toHaveValue(saved.prompt);
+    expect(pad.getByLabelText("Provider")).toHaveValue(saved.provider);
+    expect(pad.getByLabelText("Model")).toHaveValue(saved.model);
+    expect(createRequests).toHaveLength(0);
+  });
+
+  it.each([
+    ["Test Echo", "echo", "Summarize this Pixel 7 Pro Tailscale architecture and verify Markdown streaming."],
+    ["Phone Sysinfo", "shell", "uname -a && uptime && df -h /data"],
+    ["Storage & Memory", "shell", "df -h /data && free -h"],
+  ])("prefills %s without sending", async (label, provider, prompt) => {
+    const { pad, createRequests } = await openPad();
+    fireEvent.click(pad.getByText(label));
+    expect(pad.getByLabelText("Provider")).toHaveValue(provider);
+    expect(pad.getByLabelText("Prompt input")).toHaveValue(prompt);
+    expect(pad.getByLabelText("Prompt input")).toHaveFocus();
+    expect(createRequests).toHaveLength(0);
   });
 
   it("autosizes textarea from 44px floor up to min(160px, 25dvh), enables internal scroll beyond cap, and shrinks after clear", async () => {

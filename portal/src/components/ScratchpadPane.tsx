@@ -18,7 +18,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
-import { copyToClipboard, getProviderModels } from "../api";
+import { getProviderModels } from "../api";
 import { renderMarkdownSafe } from "../markdown";
 import { useApp } from "../store";
 import {
@@ -128,11 +128,142 @@ function stateCue(status: string): { symbol: string; cls: string } {
   }
 }
 
+const TURN_ACTION =
+  "inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-sm px-2.5 text-action text-ink-secondary hover:bg-surface-hover hover:text-ink active:bg-surface-active cursor-pointer disabled:cursor-not-allowed disabled:text-ink-muted";
+
+type CopyState = "Copying…" | "Copied" | "Copy failed";
+
+// Each exchange owns its pending writes. A late clipboard result must never
+// update feedback for the next selection, even if it has the same code blocks.
+function useTurnCopy() {
+  const [feedback, setFeedback] = useState<Partial<Record<string, CopyState>>>({});
+  const timers = useRef(new Map<string, number | null>());
+
+  useLayoutEffect(() => {
+    const pending = timers.current;
+    return () => {
+      pending.forEach((timer) => {
+        if (timer !== null) window.clearTimeout(timer);
+      });
+      pending.clear();
+    };
+  }, []);
+
+  const copy = async (key: string, text: string) => {
+    const pending = timers.current;
+    const timer = pending.get(key);
+    if (timer === null) return;
+    window.clearTimeout(timer);
+    pending.set(key, null);
+    setFeedback((prev) => ({ ...prev, [key]: "Copying…" }));
+    let result: CopyState;
+    try {
+      await navigator.clipboard.writeText(text);
+      result = "Copied";
+    } catch {
+      result = "Copy failed";
+    }
+    if (!pending.has(key)) return;
+    setFeedback((prev) => ({ ...prev, [key]: result }));
+    const reset = window.setTimeout(() => {
+      pending.delete(key);
+      setFeedback((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }, 1500);
+    pending.set(key, reset);
+  };
+
+  return { copy, feedback };
+}
+
+function TurnCopy({ label, text }: { label: string; text: string }) {
+  const { copy, feedback } = useTurnCopy();
+  const state = feedback[label];
+  const pending = state === "Copying…";
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-busy={pending}
+      disabled={!text || pending}
+      onClick={() => void copy(label, text)}
+      className={TURN_ACTION}
+    >
+      {pending ? (
+        <Spinner size="xs" />
+      ) : state === "Copied" ? (
+        <Check className="size-4 text-success" aria-hidden="true" />
+      ) : (
+        <Copy className="size-4" aria-hidden="true" />
+      )}
+      <span className={state === "Copy failed" ? "text-error" : undefined}>
+        {state || "Copy"}
+      </span>
+    </button>
+  );
+}
+
+const CODE_BUTTON = 'button.md-copy-btn[data-copy-code="1"]';
+
+function MarkdownOutput({ raw }: { raw: string }) {
+  const html = useMemo(() => ({ __html: renderMarkdownSafe(raw) }), [raw]);
+  const prose = useRef<HTMLDivElement>(null);
+  const { copy, feedback } = useTurnCopy();
+
+  // Markdown is replaced as tokens arrive. Reapply feedback by fence position
+  // so a write in progress survives a repaint without retaining detached nodes.
+  useLayoutEffect(() => {
+    const entries = Object.entries(feedback);
+    if (!entries.length) return;
+    const buttons = prose.current?.querySelectorAll<HTMLButtonElement>(CODE_BUTTON);
+    for (const [index, state] of entries) {
+      const btn = buttons?.[Number(index)];
+      if (!btn || !state) continue;
+      btn.textContent = state;
+      btn.disabled = state === "Copying…";
+      btn.setAttribute("aria-busy", String(btn.disabled));
+      if (state === "Copied") btn.dataset.copied = "true";
+    }
+    return () => {
+      for (const [index] of entries) {
+        const btn = buttons?.[Number(index)];
+        if (!btn) continue;
+        btn.textContent = "Copy";
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+        delete btn.dataset.copied;
+      }
+    };
+  }, [feedback, html]);
+
+  const handleProseClick = (ev: MouseEvent<HTMLDivElement>) => {
+    const btn = (ev.target as Element).closest<HTMLButtonElement>(CODE_BUTTON);
+    const code = btn?.closest(".md-code-block")?.querySelector("pre code");
+    if (!btn || !code?.textContent) return;
+    const buttons = ev.currentTarget.querySelectorAll(CODE_BUTTON);
+    const index = Array.from(buttons).indexOf(btn);
+    void copy(String(index), code.textContent);
+  };
+
+  return (
+    <div
+      ref={prose}
+      className="md-prose"
+      onClick={handleProseClick}
+      dangerouslySetInnerHTML={html}
+    />
+  );
+}
+
 export function ScratchpadPane() {
   const {
     view,
     selectedRunId,
     selectedRun,
+    openRunStream,
     isSelectedActive,
     wsStatus,
     wsDurationMs,
@@ -156,7 +287,6 @@ export function ScratchpadPane() {
 
   const [submitting, setSubmitting] = useState(false);
   const [stoppingRunId, setStoppingRunId] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const [terminalFocused, setTerminalFocused] = useState(false);
   const [compactPane, setCompactPane] = useState(false);
   const paneRef = useRef<HTMLElement | null>(null);
@@ -173,22 +303,7 @@ export function ScratchpadPane() {
     width: 0,
     height: 0,
   });
-  const copyTimerRef = useRef<number | null>(null);
-  const codeCopyTimersRef = useRef<Set<number>>(new Set());
   const composerHintId = useId();
-
-  useEffect(() => {
-    const codeCopyTimers = codeCopyTimersRef.current;
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      for (const timer of codeCopyTimers) {
-        window.clearTimeout(timer);
-      }
-      codeCopyTimers.clear();
-    };
-  }, []);
 
   // Track focus ownership for Split primary action and post-run focus return.
   useEffect(() => {
@@ -515,73 +630,25 @@ export function ScratchpadPane() {
     setComposerModel(value);
   };
 
-  const renderedMd = useMemo(
-    () => (streamOutput ? renderMarkdownSafe(streamOutput) : ""),
-    [streamOutput],
-  );
-
-  const dur = formatDuration(wsDurationMs);
-  const statusText = dur ? `${wsStatus} · ${dur}` : wsStatus;
-  const wsCue = stateCue(wsStatus);
-  const savedCue = selectedRun ? stateCue(selectedRun.status) : null;
-  const showSeparateSavedStatus =
-    Boolean(selectedRun?.status) &&
-    (wsStatus === "closed" || wsStatus === "idle") &&
-    selectedRun?.status !== wsStatus;
-
-  const recordDuration = formatDuration(
-    wsDurationMs > 0 ? wsDurationMs : (selectedRun?.duration_ms ?? 0),
-  );
-  const recordTime = shortTime(selectedRun?.created_at);
-  const recordSource = selectedRun?.provider || selectedRun?.mode || "";
-
-  const hasError =
-    Boolean(selectedRun?.error?.trim()) || selectedRun?.status === "failed";
+  const opening = wsStatus === "connecting" || wsStatus === "streaming";
+  const disconnected = wsStatus === "closed" || wsStatus === "error";
+  const status = opening || disconnected
+    ? selectedRun?.status || (opening ? "connecting" : wsStatus)
+    : wsStatus;
+  const replaying = opening && ["done", "failed", "cancelled"].includes(status);
+  const duration = formatDuration(wsDurationMs || selectedRun?.duration_ms || 0);
+  const statusText = duration ? `${status} · ${duration}` : status;
+  const cue = stateCue(status);
+  const isShellRun = selectedRun?.mode === "shell";
+  const streaming =
+    isSelectedActive && !disconnected && !isShellRun && Boolean(streamOutput);
+  const waiting =
+    !disconnected && (isSelectedActive || opening) && status !== "failed";
   const errorMessage =
     selectedRun?.error?.trim() ||
-    (selectedRun?.status === "failed"
-      ? "Run failed without a detailed error message. Check Termux Console for stderr."
-      : "");
-  const isAuthRelatedError = AUTH_ERROR_RE.test(errorMessage);
+    "Run failed without a detailed error message. Check Termux Console for stderr.";
 
   const ownsPrimaryAction = view !== "mission_control" || !terminalFocused;
-
-  const handleCopyMarkdown = () => {
-    if (!streamOutput) return;
-    copyToClipboard(streamOutput);
-    notify("Copied Markdown output");
-    setCopied(true);
-    if (copyTimerRef.current !== null) {
-      window.clearTimeout(copyTimerRef.current);
-    }
-    copyTimerRef.current = window.setTimeout(() => {
-      setCopied(false);
-    }, 1500);
-  };
-
-  const handleProseClick = (ev: MouseEvent<HTMLDivElement>) => {
-    const target = ev.target as HTMLElement | null;
-    const btn = target?.closest<HTMLButtonElement>("[data-copy-code]");
-    if (!btn) return;
-    const code =
-      btn.closest(".md-code-block")?.querySelector("pre code")?.textContent ??
-      "";
-    if (!code) return;
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(code);
-    } else {
-      copyToClipboard(code);
-    }
-    btn.textContent = "Copied";
-    btn.dataset.copied = "true";
-    const timer = window.setTimeout(() => {
-      btn.textContent = "Copy";
-      delete btn.dataset.copied;
-      codeCopyTimersRef.current.delete(timer);
-    }, 1500);
-    codeCopyTimersRef.current.add(timer);
-    notify("Copied code block");
-  };
 
   const applyStarter = (item: StarterAction) => {
     setComposerProvider(item.provider);
@@ -593,9 +660,9 @@ export function ScratchpadPane() {
 
   const reloadSelectedIntoComposer = () => {
     if (!selectedRun) return;
-    if (selectedRun.provider) {
-      setComposerProvider(selectedRun.provider);
-    }
+    setComposerProvider(
+      selectedRun.mode === "shell" ? "shell" : selectedRun.provider || "echo",
+    );
     setComposerModel(selectedRun.model || "");
     setModelCustom(false);
     setComposerPrompt(selectedRun.prompt || "");
@@ -613,85 +680,51 @@ export function ScratchpadPane() {
     <section
       ref={paneRef}
       aria-label="LLM Scratchpad"
-      className="flex-1 min-h-0 grid grid-rows-[auto_minmax(0,1fr)_auto] bg-canvas"
+      className="flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] bg-canvas"
     >
-      {/* Pane / Selected Record Header */}
-      <header className="min-h-12 px-3 sm:px-4 py-1.5 bg-surface border-b border-border flex flex-wrap items-center justify-between gap-2">
-        <div
-          className={`min-w-0 flex-1 border-l-[3px] pl-3 ${
-            selectedRunId ? "border-l-accent" : "border-l-transparent"
-          }`}
-        >
-          {selectedRunId ? (
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 font-mono text-meta tabular-nums">
-              <span
-                title={selectedRun?.created_at || undefined}
-                className="text-ink-muted shrink-0"
-              >
-                {recordTime}
+      <header className="min-h-11 px-3 sm:px-4 py-2 bg-surface border-b border-border flex items-center">
+        {selectedRunId ? (
+          <div className="min-w-0 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-l-[3px] border-l-accent pl-3 font-mono text-meta tabular-nums">
+            <time
+              dateTime={selectedRun?.created_at}
+              title={selectedRun?.created_at}
+              className="text-ink-muted"
+            >
+              {shortTime(selectedRun?.created_at)}
+            </time>
+            <span className="text-ink wrap-anywhere">
+              {selectedRun?.provider || selectedRun?.mode || "Loading run"}
+            </span>
+            {selectedRun?.model && (
+              <span className="text-ink-secondary truncate" title={selectedRun.model}>
+                {selectedRun.model}
               </span>
-              <span className="text-ink shrink-0">
-                {recordSource || "Loading run"}
-              </span>
-              {selectedRun?.model && (
-                <span className="hidden sm:inline text-ink-muted truncate max-w-[28ch]">
-                  {selectedRun.model}
-                </span>
-              )}
-              {showSeparateSavedStatus && savedCue && selectedRun && (
-                <span
-                  className={`inline-flex items-center gap-1 font-semibold shrink-0 ${savedCue.cls}`}
-                >
-                  {savedCue.symbol && (
-                    <span aria-hidden="true">{savedCue.symbol}</span>
-                  )}
-                  <span>{selectedRun.status}</span>
-                </span>
-              )}
-              <span
-                className={`inline-flex items-center gap-1 font-semibold shrink-0 ${wsCue.cls}`}
-              >
-                {wsCue.symbol && <span aria-hidden="true">{wsCue.symbol}</span>}
-                <span>{statusText}</span>
-              </span>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-              <span className="text-section text-ink">LLM Scratchpad</span>
-              <span
-                className={`inline-flex items-center gap-1 font-mono text-meta font-semibold tabular-nums ${wsCue.cls}`}
-              >
-                {wsCue.symbol && <span aria-hidden="true">{wsCue.symbol}</span>}
-                <span>{statusText}</span>
-              </span>
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            disabled={!streamOutput}
-            onClick={handleCopyMarkdown}
-            aria-label="Copy Markdown output"
-            className={`min-h-11 px-3 rounded-sm bg-canvas hover:bg-surface-hover active:bg-surface-active disabled:bg-surface disabled:border-border disabled:text-ink-muted disabled:cursor-not-allowed border border-border-bright text-action text-ink inline-flex items-center gap-1 cursor-pointer ${PRESS_TRANSITION}`}
-          >
-            {copied ? (
-              <Check
-                className="w-[18px] h-[18px] text-success shrink-0"
-                aria-hidden="true"
-              />
-            ) : (
-              <Copy className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
             )}
-            <span>{copied ? "Copied" : "Copy"}</span>
-          </button>
-        </div>
+            <span
+              role="status"
+              aria-live="polite"
+              className={`inline-flex items-center gap-1 font-semibold ${cue.cls}`}
+            >
+              <span aria-hidden="true">{cue.symbol}</span>
+              <span>{statusText}</span>
+              {disconnected && <span className="text-error">· Stream disconnected</span>}
+              {replaying && <span className="text-ink-muted">· Replaying</span>}
+              {streaming && (
+                <span aria-label="Streaming response in progress">· Streaming</span>
+              )}
+            </span>
+          </div>
+        ) : (
+          <h1 className="text-section text-ink">LLM Scratchpad</h1>
+        )}
       </header>
 
-      {/* Scrollable Output Column */}
-      <div className="min-h-0 overflow-y-auto px-3 sm:px-4 py-4 bg-canvas">
-        {!selectedRunId && !renderedMd ? (
+      {/* Remount only on selection so history starts at its prompt. */}
+      <div
+        key={selectedRunId}
+        className="min-h-0 min-w-0 overflow-y-auto px-3 sm:px-4 py-3 bg-canvas"
+      >
+        {!selectedRunId ? (
           <div className="max-w-[68ch] space-y-4">
             <div className="space-y-1">
               <h2 className="text-section text-ink">No run selected</h2>
@@ -724,129 +757,105 @@ export function ScratchpadPane() {
             </div>
           </div>
         ) : (
-          <div className="max-w-[68ch] min-w-0 space-y-6">
-            {/* Open Record Heading + Reload / Failure */}
-            <div className="border-l-[3px] border-l-accent pl-3 pb-4 border-b border-border space-y-3">
-              {selectedRun ? (
-                <>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <h1 className="text-title text-ink break-words">
-                        {selectedRun.prompt}
-                      </h1>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-meta text-ink-muted tabular-nums">
-                        <span title={selectedRun.created_at || undefined}>
-                          {recordTime}
-                        </span>
-                        <span className="text-ink-secondary">
-                          {recordSource}
-                        </span>
-                        {selectedRun.model && (
-                          <span className="break-all">{selectedRun.model}</span>
-                        )}
-                        {recordDuration && <span>{recordDuration}</span>}
-                      </div>
-                    </div>
+          <div className="max-w-[68ch] min-w-0">
+            <section aria-label="You" className="border-b border-border pb-4 mb-3">
+              <div className="flex flex-wrap items-center gap-x-2 mb-1">
+                <h2 className="mr-auto text-ink">You</h2>
+                <TurnCopy label="Copy prompt" text={selectedRun?.prompt || ""} />
+                <button
+                  type="button"
+                  disabled={!selectedRun}
+                  onClick={reloadSelectedIntoComposer}
+                  aria-label="Reload prompt into composer"
+                  className={TURN_ACTION}
+                >
+                  <RotateCcw className="size-4" aria-hidden="true" />
+                  Reload
+                </button>
+              </div>
+              <p className="text-reading text-ink whitespace-pre-wrap wrap-anywhere">
+                {selectedRun?.prompt ?? "Loading run"}
+              </p>
+            </section>
 
+            <article aria-label="Assistant" className="min-w-0 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-x-2">
+                <h2 className="text-ink">Assistant</h2>
+                <TurnCopy label="Copy Markdown output" text={streamOutput} />
+              </div>
+              {streamOutput ? (
+                <MarkdownOutput raw={streamOutput} />
+              ) : isShellRun ? (
+                <p className="text-reading text-ink-secondary">
+                  Shell output appears in Termux Console.
+                </p>
+              ) : waiting ? (
+                <div aria-busy="true" className="space-y-3">
+                  <p className="font-mono text-meta text-ink-secondary">
+                    {replaying
+                      ? "Loading saved output"
+                      : wsStatus === "connecting"
+                        ? "Connecting to run stream"
+                        : "Waiting for streamed output"}
+                  </p>
+                  <Skeleton variant="text" lines={3} className="max-w-[48ch]" />
+                </div>
+              ) : wsStatus === "done" ? (
+                <p className="text-reading text-ink-secondary">
+                  No Markdown output recorded for this run.
+                </p>
+              ) : wsStatus === "cancelled" ? (
+                <p className="text-reading text-ink-secondary">
+                  Cancelled before any output was recorded.
+                </p>
+              ) : null}
+
+              {disconnected && (
+                <button
+                  type="button"
+                  className={`${TURN_ACTION} border border-border-bright`}
+                  onClick={() => openRunStream(selectedRunId)}
+                >
+                  <RotateCcw className="size-4" aria-hidden="true" />
+                  Reconnect
+                </button>
+              )}
+
+              {status === "failed" && (
+                <div
+                  role="alert"
+                  className="border-l-[3px] border-l-error bg-surface px-3 py-3 space-y-2"
+                >
+                  <div className="font-mono text-meta font-semibold text-error">
+                    <span aria-hidden="true">× </span>
+                    Failed
+                  </div>
+                  <p className="font-mono text-log text-ink whitespace-pre-wrap wrap-anywhere">
+                    {errorMessage}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={reloadSelectedIntoComposer}
-                      aria-label="Reload prompt into composer"
-                      className={`min-h-11 px-3 rounded-sm bg-canvas hover:bg-surface-hover active:bg-surface-active border border-border-bright text-action text-ink inline-flex items-center gap-1 cursor-pointer shrink-0 ${PRESS_TRANSITION}`}
+                      className={`${TURN_ACTION} border border-border-bright`}
                     >
-                      <RotateCcw
-                        className="w-[18px] h-[18px] shrink-0"
-                        aria-hidden="true"
-                      />
-                      <span>Reload</span>
+                      <RotateCcw className="size-4" aria-hidden="true" />
+                      Reload into Composer
                     </button>
+                    {AUTH_ERROR_RE.test(errorMessage) && (
+                      <button
+                        type="button"
+                        onClick={() => setSettingsOpen(true)}
+                        className={`${TURN_ACTION} border border-border-bright`}
+                      >
+                        <Settings className="size-4" aria-hidden="true" />
+                        Open Settings
+                      </button>
+                    )}
                   </div>
-
-                  {hasError && (
-                    <div
-                      role="alert"
-                      className="border-l-[3px] border-l-error border-y border-r border-border bg-surface px-3 py-3 space-y-2"
-                    >
-                      <div className="font-mono text-meta font-semibold text-error">
-                        <span aria-hidden="true">× </span>
-                        <span>Failed</span>
-                      </div>
-                      <p className="font-mono text-log text-ink break-words">
-                        {errorMessage}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={reloadSelectedIntoComposer}
-                          className={`min-h-11 px-3 rounded-sm bg-canvas hover:bg-surface-hover active:bg-surface-active border border-border-bright text-action text-ink inline-flex items-center gap-1 cursor-pointer ${PRESS_TRANSITION}`}
-                        >
-                          <RotateCcw
-                            className="w-[18px] h-[18px] shrink-0"
-                            aria-hidden="true"
-                          />
-                          <span>Reload into Composer</span>
-                        </button>
-                        {isAuthRelatedError && (
-                          <button
-                            type="button"
-                            onClick={() => setSettingsOpen(true)}
-                            className={`min-h-11 px-3 rounded-sm bg-canvas hover:bg-surface-hover active:bg-surface-active border border-border-bright text-action text-ink inline-flex items-center gap-1 cursor-pointer ${PRESS_TRANSITION}`}
-                          >
-                            <Settings
-                              className="w-[18px] h-[18px] shrink-0"
-                              aria-hidden="true"
-                            />
-                            <span>Open Settings</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="text-section text-ink-secondary">
-                  Loading run
                 </div>
               )}
-            </div>
-
-            {/* Markdown Output or Loading Placeholder */}
-            {renderedMd ? (
-              <article key={selectedRunId ?? "output"} className="min-w-0">
-                <div
-                  className="md-prose"
-                  onClick={handleProseClick}
-                  dangerouslySetInnerHTML={{ __html: renderedMd }}
-                />
-                {isSelectedActive && (
-                  <div
-                    aria-label="Streaming response in progress"
-                    className="mt-4 pt-3 border-t border-border font-mono text-meta font-semibold text-ink-secondary"
-                  >
-                    <span aria-hidden="true">▸ </span>
-                    <span>Streaming</span>
-                  </div>
-                )}
-              </article>
-            ) : isSelectedActive ? (
-              <div aria-busy="true" className="space-y-3">
-                <p className="font-mono text-meta font-semibold text-ink-secondary">
-                  <span aria-hidden="true">▸ </span>
-                  <span>
-                    {wsStatus === "connecting"
-                      ? "Connecting to run stream"
-                      : "Waiting for streamed output"}
-                  </span>
-                </p>
-                <Skeleton variant="text" lines={3} className="max-w-[48ch]" />
-              </div>
-            ) : !hasError ? (
-              <p className="text-reading text-ink-secondary">
-                {selectedRun?.mode === "shell"
-                  ? "Shell output appears in Termux Console."
-                  : "No Markdown output recorded for this run."}
-              </p>
-            ) : null}
+            </article>
           </div>
         )}
       </div>
@@ -954,6 +963,7 @@ export function ScratchpadPane() {
 
           <div className="flex items-end gap-2">
             <textarea
+              id="scratchpad-prompt"
               ref={textareaRef}
               rows={1}
               aria-label="Prompt input"
