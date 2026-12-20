@@ -8,10 +8,15 @@ import {
   Square,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { copyToClipboard } from "../api";
+import { copyToClipboard, getProviderModels } from "../api";
 import { renderMarkdownSafe } from "../markdown";
 import { useApp } from "../store";
-import { formatDuration, shortTime } from "../types";
+import {
+  formatDuration,
+  shortTime,
+  type ProviderModelInfo,
+  type ProviderModelsResponse,
+} from "../types";
 import { Skeleton, Spinner } from "./ui/motion";
 
 interface StarterAction {
@@ -40,6 +45,29 @@ const STARTER_ACTIONS: StarterAction[] = [
 ];
 
 const AUTH_ERROR_RE = /key|auth|sign.?in|401/i;
+
+const CUSTOM_MODEL_VALUE = "__custom__";
+
+// Offline picker lists mirroring the daemon's curated catalog (daemon/models.go).
+// Used until GET /api/models answers, or when the daemon is unreachable; the
+// Custom option covers any model missing here.
+const FALLBACK_MODELS: Record<string, string[]> = {
+  anthropic: [
+    "claude-sonnet-4-20250514",
+    "claude-opus-4-1-20250805",
+    "claude-sonnet-4-5-20250929",
+    "claude-haiku-4-5-20251001",
+  ],
+  openai: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1", "o4-mini"],
+  gemini: [
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
+  ],
+  echo: ["local-echo"],
+  shell: ["termux-bash"],
+};
 
 const PRESS_TRANSITION =
   "transition-colors duration-[var(--motion-duration-instant)] ease-snappy motion-reduce:transition-none";
@@ -74,6 +102,7 @@ export function ScratchpadPane() {
     wsDurationMs,
     streamOutput,
     antigravityAuth,
+    baseUrl,
     composerProvider,
     setComposerProvider,
     composerModel,
@@ -146,43 +175,84 @@ export function ScratchpadPane() {
     }
   };
 
-  const modelPlaceholder = (() => {
-    switch (composerProvider) {
-      case "antigravity":
-        return antigravityAuth.signed_in && antigravityAuth.models.length > 0
-          ? antigravityAuth.models[0]
-          : "default (or model name)";
-      case "anthropic":
-        return "claude-sonnet-4-20250514";
-      case "openai":
-        return "gpt-4o-mini";
-      case "gemini":
-        return "gemini-2.5-flash";
-      case "shell":
-        return "termux-bash";
-      default:
-        return "local-echo";
-    }
-  })();
-
   const modelDisabled =
     composerProvider === "shell" || composerProvider === "echo";
 
-  const modelSuggestions = useMemo(() => {
-    if (composerProvider === "antigravity" && antigravityAuth.signed_in) {
-      return antigravityAuth.models;
+  const [fetchedModels, setFetchedModels] = useState<
+    Record<string, ProviderModelsResponse>
+  >({});
+  const [modelCustom, setModelCustom] = useState(false);
+  const fetchedProvidersRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const key = `${baseUrl}|${composerProvider}`;
+    if (fetchedProvidersRef.current.has(key)) return;
+    fetchedProvidersRef.current.add(key);
+    let cancelled = false;
+    getProviderModels(baseUrl, composerProvider)
+      .then((resp) => {
+        if (!cancelled && resp.models.length > 0) {
+          setFetchedModels((prev) => ({
+            ...prev,
+            [composerProvider]: resp,
+          }));
+        }
+      })
+      .catch(() => {
+        fetchedProvidersRef.current.delete(key);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [baseUrl, composerProvider]);
+
+  const fetchedForProvider = fetchedModels[composerProvider];
+
+  const modelOptions: ProviderModelInfo[] = useMemo(() => {
+    if (fetchedForProvider && fetchedForProvider.models.length > 0) {
+      return fetchedForProvider.models;
     }
-    if (composerProvider === "anthropic") {
-      return ["claude-sonnet-4-20250514", "claude-3-7-sonnet-latest"];
+    let ids: string[];
+    if (composerProvider === "antigravity") {
+      ids =
+        antigravityAuth.signed_in && antigravityAuth.models.length > 0
+          ? antigravityAuth.models
+          : ["default"];
+    } else {
+      ids = FALLBACK_MODELS[composerProvider] ?? [];
     }
-    if (composerProvider === "openai") {
-      return ["gpt-4o-mini", "gpt-4.1-mini"];
+    return ids.map((id) => ({ id, label: id, default: false }));
+  }, [
+    antigravityAuth.models,
+    antigravityAuth.signed_in,
+    composerProvider,
+    fetchedForProvider,
+  ]);
+
+  const defaultModelId =
+    fetchedForProvider?.defaultModel ||
+    modelOptions.find((m) => m.default)?.id ||
+    modelOptions[0]?.id ||
+    "";
+
+  const modelInOptions = modelOptions.some((m) => m.id === composerModel);
+  const effectiveCustom =
+    !modelDisabled &&
+    (modelCustom || (composerModel !== "" && !modelInOptions));
+  const modelSelectValue = effectiveCustom
+    ? CUSTOM_MODEL_VALUE
+    : modelInOptions
+      ? composerModel
+      : "";
+
+  const onModelSelect = (value: string) => {
+    if (value === CUSTOM_MODEL_VALUE) {
+      setModelCustom(true);
+      return;
     }
-    if (composerProvider === "gemini") {
-      return ["gemini-2.5-flash", "gemini-2.5-pro"];
-    }
-    return [];
-  }, [antigravityAuth.models, antigravityAuth.signed_in, composerProvider]);
+    setModelCustom(false);
+    setComposerModel(value);
+  };
 
   const renderedMd = useMemo(
     () => (streamOutput ? renderMarkdownSafe(streamOutput) : ""),
@@ -566,21 +636,53 @@ export function ScratchpadPane() {
               />
             </div>
 
-            <input
-              type="text"
-              aria-label="Model"
-              list="scratchpad-model-options"
-              value={composerModel}
-              disabled={modelDisabled}
-              placeholder={modelPlaceholder}
-              onChange={(e) => setComposerModel(e.target.value)}
-              className="min-h-11 flex-1 min-w-[12rem] bg-canvas border border-input rounded-sm px-3 text-entry sm:text-log font-mono text-ink placeholder:text-ink-muted disabled:bg-surface disabled:border-border disabled:text-ink-muted disabled:cursor-not-allowed"
-            />
-            <datalist id="scratchpad-model-options">
-              {modelSuggestions.map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
+            {effectiveCustom ? (
+              <input
+                type="text"
+                aria-label="Model"
+                value={composerModel}
+                placeholder={defaultModelId || "model name"}
+                onChange={(e) => setComposerModel(e.target.value)}
+                className="min-h-11 flex-1 min-w-[12rem] bg-canvas border border-input rounded-sm px-3 text-entry sm:text-log font-mono text-ink placeholder:text-ink-muted"
+              />
+            ) : (
+              <div className="relative inline-flex items-center flex-1 min-w-[12rem] max-w-full">
+                <select
+                  aria-label="Model"
+                  value={modelSelectValue}
+                  disabled={modelDisabled}
+                  onChange={(e) => onModelSelect(e.target.value)}
+                  className={`min-h-11 w-full appearance-none bg-canvas hover:bg-surface-hover border border-input rounded-sm pl-3 pr-9 text-entry sm:text-log font-mono text-ink cursor-pointer disabled:bg-surface disabled:border-border disabled:text-ink-muted disabled:cursor-not-allowed ${PRESS_TRANSITION}`}
+                >
+                  <option value="" className="bg-surface text-ink">
+                    {defaultModelId
+                      ? `Default (${defaultModelId})`
+                      : "Default"}
+                  </option>
+                  {modelOptions.map((m) => (
+                    <option
+                      key={m.id}
+                      value={m.id}
+                      className="bg-surface text-ink"
+                    >
+                      {m.label}
+                    </option>
+                  ))}
+                  {!modelDisabled && (
+                    <option
+                      value={CUSTOM_MODEL_VALUE}
+                      className="bg-surface text-ink"
+                    >
+                      Custom model…
+                    </option>
+                  )}
+                </select>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="w-[18px] h-[18px] text-ink-secondary pointer-events-none absolute right-2.5"
+                />
+              </div>
+            )}
 
             <span className="hidden md:inline font-mono text-meta text-ink-muted select-none ml-auto">
               Ctrl+Enter

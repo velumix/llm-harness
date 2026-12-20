@@ -9,6 +9,8 @@ import {
   getAntigravityStatus,
   getHealth,
   getPlugin,
+  getProviderModels,
+  normalizeProviderModels,
   getRuns,
   listPlugins,
   loadSavedBaseUrl,
@@ -63,6 +65,72 @@ describe("api base URL helpers", () => {
     );
     expect(wsUrlForRun("http://localhost:8080///", "run/with space?x=1")).toBe(
       "ws://localhost:8080/api/runs/run%2Fwith%20space%3Fx%3D1/ws",
+    );
+  });
+});
+
+describe("provider models", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("normalizes daemon model objects, declared default wins", () => {
+    const out = normalizeProviderModels(
+      {
+        provider: "openai",
+        default: "gpt-4o",
+        models: [
+          { id: " gpt-4o ", label: "", default: false },
+          { id: "gpt-4o-mini", label: "GPT-4o mini", default: true },
+          { id: "  " },
+          "gpt-4.1",
+          42,
+        ],
+      },
+      "openai",
+    );
+    expect(out.provider).toBe("openai");
+    expect(out.defaultModel).toBe("gpt-4o");
+    expect(out.models).toEqual([
+      { id: "gpt-4o", label: "gpt-4o", default: false },
+      { id: "gpt-4o-mini", label: "GPT-4o mini", default: true },
+      { id: "gpt-4.1", label: "gpt-4.1", default: false },
+    ]);
+  });
+
+  it("falls back to flagged default then first model, and tolerates junk", () => {
+    expect(
+      normalizeProviderModels(
+        { models: [{ id: "a" }, { id: "b", default: true }] },
+        "echo",
+      ).defaultModel,
+    ).toBe("b");
+    expect(normalizeProviderModels({ models: [{ id: "a" }] }, "echo").defaultModel).toBe("a");
+    expect(normalizeProviderModels(null, "echo")).toEqual({
+      provider: "echo",
+      defaultModel: "",
+      models: [],
+    });
+  });
+
+  it("getProviderModels hits /api/models with encoded provider", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          JSON.stringify({
+            provider: "anthropic",
+            default: "claude-sonnet-4-20250514",
+            models: [{ id: "claude-sonnet-4-20250514", default: true }],
+          }),
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const out = await getProviderModels("https://phone.ts.net/", "anthropic");
+    expect(out.defaultModel).toBe("claude-sonnet-4-20250514");
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      "https://phone.ts.net/api/models?provider=anthropic",
     );
   });
 });

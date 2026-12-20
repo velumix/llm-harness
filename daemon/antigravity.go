@@ -141,19 +141,34 @@ func (m *AntigravityAuthManager) Status(ctx context.Context) AntigravityAuthStat
 	m.mu.Unlock()
 
 	if st.SignedIn {
-		mCtx, mCancel := context.WithTimeout(ctx, 10*time.Second)
-		defer mCancel()
-		if mOut, mErr := exec.CommandContext(mCtx, bin, "models").CombinedOutput(); mErr == nil {
-			for _, line := range strings.Split(cleanAgyOutput(string(mOut)), "\n") {
-				t := strings.TrimSpace(line)
-				if t != "" && !strings.HasPrefix(t, "Available") && !strings.HasPrefix(t, "---") {
-					st.Models = append(st.Models, t)
-				}
-			}
-		}
+		st.Models = m.FetchModels(ctx)
 	}
 
 	return st
+}
+
+// FetchModels runs `agy models` and returns the selectable model names.
+// It returns nil when agy is not installed or the listing fails; callers
+// fall back to the "default" alias.
+func (m *AntigravityAuthManager) FetchModels(ctx context.Context) []string {
+	bin := resolveAgyBinary()
+	if bin == "" {
+		return nil
+	}
+	mCtx, mCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer mCancel()
+	mOut, mErr := exec.CommandContext(mCtx, bin, "models").CombinedOutput()
+	if mErr != nil {
+		return nil
+	}
+	var models []string
+	for _, line := range strings.Split(cleanAgyOutput(string(mOut)), "\n") {
+		t := strings.TrimSpace(line)
+		if t != "" && !strings.HasPrefix(t, "Available") && !strings.HasPrefix(t, "---") {
+			models = append(models, t)
+		}
+	}
+	return models
 }
 
 func (m *AntigravityAuthManager) cancelPendingLocked() {

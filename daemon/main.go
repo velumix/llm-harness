@@ -19,7 +19,6 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"tailscale.com/client/local"
-	_ "tailscale.com/feature/androidbin"
 	"tailscale.com/tsnet"
 )
 
@@ -246,6 +245,7 @@ func main() {
 			"endpoints": []string{
 				"GET /api/health",
 				"GET /api/system",
+			"GET /api/models?provider=<name>",
 				"GET /api/auth/antigravity/status",
 				"POST /api/auth/antigravity/start",
 				"POST /api/auth/antigravity/complete",
@@ -278,6 +278,24 @@ func main() {
 
 	mux.HandleFunc("GET /api/system", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, app.collectSystemStats())
+	})
+
+	mux.HandleFunc("GET /api/models", func(w http.ResponseWriter, r *http.Request) {
+		provider := strings.TrimSpace(r.URL.Query().Get("provider"))
+		var agyModels []string
+		if strings.EqualFold(provider, "antigravity") && app.antigravity != nil {
+			agyModels = app.antigravity.FetchModels(r.Context())
+		}
+		models, defaultID, ok := resolveProviderModels(provider, agyModels)
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown or missing provider"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"provider": strings.ToLower(provider),
+			"default":  defaultID,
+			"models":   models,
+		})
 	})
 
 	mux.HandleFunc("GET /api/plugins", func(w http.ResponseWriter, r *http.Request) {

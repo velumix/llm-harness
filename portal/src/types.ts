@@ -26,6 +26,18 @@ export interface HealthResp {
   active_runs?: number;
 }
 
+export interface ProviderModelInfo {
+  id: string;
+  label: string;
+  default: boolean;
+}
+
+export interface ProviderModelsResponse {
+  provider: string;
+  defaultModel: string;
+  models: ProviderModelInfo[];
+}
+
 export interface SystemStats {
   service: string;
   arch: string;
