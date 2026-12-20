@@ -1,12 +1,16 @@
 import {
   Activity,
+  AlertTriangle,
   Cpu,
   Database,
   HardDrive,
+  Loader2,
   RefreshCw,
+  RotateCcw,
   Server,
   Terminal,
 } from "lucide-react";
+import { useState } from "react";
 import { useApp } from "../store";
 import { formatUptime } from "../types";
 
@@ -42,10 +46,12 @@ const DIAGNOSTICS: DiagnosticItem[] = [
 const SEGMENT_COUNT = 16;
 
 function SegmentedBar({
+  label,
   pct,
   activeClass,
   remainderClass = "bg-surface-hover",
 }: {
+  label: string;
   pct: number;
   activeClass: string;
   remainderClass?: string;
@@ -54,19 +60,67 @@ function SegmentedBar({
   const lit = Math.round((clamped / 100) * SEGMENT_COUNT);
   return (
     <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuenow={Math.round(clamped)}
+      aria-valuemin={0}
+      aria-valuemax={100}
       className="grid grid-cols-16 gap-1"
-      aria-hidden="true"
       title={`${clamped.toFixed(1)}%`}
     >
       {Array.from({ length: SEGMENT_COUNT }, (_, idx) => (
         <span
           key={idx}
+          aria-hidden="true"
           className={`h-1.5 rounded-[2px] transition-colors duration-300 ${
             idx < lit ? activeClass : remainderClass
           }`}
         />
       ))}
     </div>
+  );
+}
+
+function StatusBadge({
+  tone,
+  label,
+  pulse = false,
+}: {
+  tone: "success" | "warning" | "error" | "muted";
+  label: string;
+  pulse?: boolean;
+}) {
+  const toneCls =
+    tone === "success"
+      ? "border-success/30 bg-success/10 text-success"
+      : tone === "warning"
+        ? "border-warning/35 bg-warning/10 text-warning"
+        : tone === "error"
+          ? "border-error/35 bg-error/10 text-error"
+          : "border-border-subtle bg-sunken text-ink-muted";
+
+  const dotCls =
+    tone === "success"
+      ? "bg-success"
+      : tone === "warning"
+        ? "bg-warning"
+        : tone === "error"
+          ? "bg-error"
+          : "bg-ink-muted";
+
+  return (
+    <span
+      data-slot="badge"
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-mono leading-tight whitespace-nowrap ${toneCls}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotCls} ${
+          pulse ? "motion-safe:animate-pulse" : ""
+        }`}
+      />
+      <span>{label}</span>
+    </span>
   );
 }
 
@@ -77,15 +131,107 @@ function parseDiskPct(diskSummary: string): number {
   return Number.isFinite(val) ? val : 0;
 }
 
+function pressureBarClass(pct: number, normalClass: string): string {
+  if (pct >= 90) return "bg-error";
+  if (pct >= 75) return "bg-warning";
+  return normalClass;
+}
+
 export function TelemetryPane() {
-  const { stats, refreshTelemetry, refreshHealth, launchShell, setView, notify } =
-    useApp();
+  const {
+    health,
+    healthErr,
+    stats,
+    pluginsInfo,
+    antigravityAuth,
+    refreshTelemetry,
+    refreshHealth,
+    launchShell,
+    setView,
+    notify,
+  } = useApp();
+
+  const [refreshing, setRefreshing] = useState(false);
 
   const memPct = Math.max(0, Math.min(100, stats.mem_used_pct || 0));
   const hasMemorySplit = (stats.mem_total_mb || 0) > 0;
   const diskPct = parseDiskPct(stats.disk_summary || "");
   const heapPct = Math.min(100, ((stats.go_heap_mb || 0) / 128) * 100);
   const uptimePct = stats.daemon_uptime_secs > 0 ? 100 : 0;
+
+  const memBarClass = pressureBarClass(memPct, "bg-series-input");
+  const diskBarClass = pressureBarClass(diskPct, "bg-series-input");
+
+  const handleRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await Promise.all([refreshTelemetry(), refreshHealth()]);
+      notify("Telemetry refreshed");
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const subsystemRows: {
+    name: string;
+    detail: string;
+    tone: "success" | "warning" | "error" | "muted";
+    status: string;
+    pulse?: boolean;
+  }[] = [
+    {
+      name: "Tailscale Daemon",
+      detail: `${health?.service || stats.service || "harness-phone"} · ${
+        health?.user || (healthErr ? "unreachable" : "connecting")
+      }`,
+      tone: health?.ok ? "success" : healthErr ? "error" : "muted",
+      status: health?.ok ? "online" : healthErr ? "error" : "connecting",
+      pulse: Boolean(health?.ok),
+    },
+    {
+      name: "Kernel & Arch",
+      detail: `${stats.os || "--"}/${stats.arch || "--"} · ${stats.kernel || "--"}`,
+      tone: uptimePct > 0 ? "success" : "muted",
+      status: uptimePct > 0 ? "active" : "idle",
+    },
+    {
+      name: "SQLite Store",
+      detail: `${stats.db_size_kb} KB · ${stats.run_count} runs`,
+      tone: health?.db_ok === false ? "error" : "success",
+      status: health?.db_ok === false ? "error" : "ready",
+    },
+    {
+      name: "Python Plugins",
+      detail: `${
+        pluginsInfo.python_installed
+          ? pluginsInfo.python_version || "python3"
+          : "python3 missing"
+      } · ${pluginsInfo.plugins.length} plugins`,
+      tone: pluginsInfo.python_installed ? "success" : "warning",
+      status: pluginsInfo.python_installed ? "ready" : "missing",
+    },
+    {
+      name: "Google Antigravity",
+      detail: `${antigravityAuth.version ? `v${antigravityAuth.version}` : "cli"} · ${
+        antigravityAuth.signed_in
+          ? "signed in"
+          : antigravityAuth.installed
+            ? "signed out"
+            : "not installed"
+      }`,
+      tone: antigravityAuth.signed_in
+        ? "success"
+        : antigravityAuth.installed
+          ? "muted"
+          : "warning",
+      status: antigravityAuth.signed_in
+        ? "connected"
+        : antigravityAuth.installed
+          ? "standby"
+          : "unavailable",
+    },
+  ];
 
   return (
     <section
@@ -112,79 +258,160 @@ export function TelemetryPane() {
 
           <button
             type="button"
+            disabled={refreshing}
+            aria-busy={refreshing}
             onClick={() => {
-              void refreshTelemetry();
-              void refreshHealth();
-              notify("Telemetry refreshed");
+              void handleRefresh();
             }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-surface-raised hover:bg-surface-hover border border-border hover:border-border-bright text-xs text-ink-secondary hover:text-ink cursor-pointer transition-colors shrink-0"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-surface-raised hover:bg-surface-hover disabled:opacity-55 disabled:pointer-events-none border border-border hover:border-border-bright text-xs text-ink-secondary hover:text-ink cursor-pointer transition-colors shrink-0"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Refresh</span>
+            {refreshing ? (
+              <Loader2
+                data-icon="inline-start"
+                className="w-3.5 h-3.5 animate-spin"
+              />
+            ) : (
+              <RefreshCw data-icon="inline-start" className="w-3.5 h-3.5" />
+            )}
+            <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
           </button>
         </div>
 
-        {/* 4 Metric Cards */}
+        {/* Persistent Daemon Health Error Notice */}
+        {healthErr && (
+          <div
+            role="alert"
+            data-slot="card"
+            className="rounded-lg bg-error/10 border border-error/35 px-4 py-3 flex items-center justify-between gap-3 flex-wrap"
+          >
+            <div className="flex items-start gap-2.5 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-error shrink-0 mt-0.5" />
+              <div className="min-w-0 space-y-0.5">
+                <div className="label-display text-[11px] font-medium text-error">
+                  Daemon Telemetry Unreachable
+                </div>
+                <p className="text-xs font-mono text-ink-secondary break-words">
+                  {healthErr}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={() => {
+                void handleRefresh();
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-surface-raised hover:bg-surface-hover border border-border hover:border-border-bright text-xs text-ink cursor-pointer transition-colors shrink-0"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Retry</span>
+            </button>
+          </div>
+        )}
+
+        {/* 4 Metric Stat Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {/* 1. Memory — legitimate used (cream) vs available (emerald) split */}
-          <div className="p-4 rounded-lg bg-surface border border-border space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="label-display text-[11px] font-medium text-ink-muted">
-                Memory (12GB LPDDR5)
+          {/* 1. System Memory — legitimate used (cream) vs available (emerald) split */}
+          <article
+            data-slot="card"
+            className="rounded-lg bg-surface border border-border flex flex-col justify-between overflow-hidden"
+          >
+            <div data-slot="card-header" className="px-4 pt-3.5 pb-1 flex items-center justify-between gap-2">
+              <span
+                data-slot="card-title"
+                className="label-display text-[11px] font-medium text-ink-muted"
+              >
+                System Memory
               </span>
               <Cpu className="w-3.5 h-3.5 text-ink-secondary shrink-0" />
             </div>
-            <div className="text-2xl font-mono font-semibold text-ink tabular-nums">
-              {memPct.toFixed(1)}%
+            <div data-slot="card-content" className="px-4 py-2 space-y-2.5">
+              <div className="text-2xl font-mono font-semibold text-ink tabular-nums">
+                {memPct.toFixed(1)}%
+              </div>
+              <SegmentedBar
+                label="System memory usage"
+                pct={memPct}
+                activeClass={memBarClass}
+                remainderClass={
+                  hasMemorySplit ? "bg-series-output/45" : "bg-surface-hover"
+                }
+              />
             </div>
-            <SegmentedBar
-              pct={memPct}
-              activeClass="bg-series-input"
-              remainderClass={
-                hasMemorySplit ? "bg-series-output/45" : "bg-surface-hover"
-              }
-            />
-            <div className="text-[11px] font-mono text-ink-secondary tabular-nums">
+            <div
+              data-slot="card-footer"
+              className="px-4 py-2.5 border-t border-border-subtle bg-sunken/40 text-[11px] font-mono text-ink-secondary tabular-nums"
+            >
               <span className={hasMemorySplit ? "text-series-output" : undefined}>
                 {stats.mem_available_mb} MB avail
               </span>{" "}
               / {stats.mem_total_mb} MB total
             </div>
-          </div>
+          </article>
 
           {/* 2. Storage & SQLite — used (cream) vs free track */}
-          <div className="p-4 rounded-lg bg-surface border border-border space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="label-display text-[11px] font-medium text-ink-muted">
+          <article
+            data-slot="card"
+            className="rounded-lg bg-surface border border-border flex flex-col justify-between overflow-hidden"
+          >
+            <div data-slot="card-header" className="px-4 pt-3.5 pb-1 flex items-center justify-between gap-2">
+              <span
+                data-slot="card-title"
+                className="label-display text-[11px] font-medium text-ink-muted"
+              >
                 Storage &amp; SQLite
               </span>
               <HardDrive className="w-3.5 h-3.5 text-ink-secondary shrink-0" />
             </div>
-            <div className="text-xl font-mono font-semibold text-ink tabular-nums truncate">
-              {stats.disk_summary || "--"}
+            <div data-slot="card-content" className="px-4 py-2 space-y-2.5">
+              <div className="text-xl font-mono font-semibold text-ink tabular-nums truncate">
+                {stats.disk_summary || "--"}
+              </div>
+              <SegmentedBar
+                label="Storage utilization"
+                pct={diskPct}
+                activeClass={diskBarClass}
+              />
             </div>
-            <SegmentedBar pct={diskPct} activeClass="bg-series-input" />
-            <div className="text-[11px] font-mono text-ink-secondary tabular-nums flex items-center gap-1.5">
+            <div
+              data-slot="card-footer"
+              className="px-4 py-2.5 border-t border-border-subtle bg-sunken/40 text-[11px] font-mono text-ink-secondary tabular-nums flex items-center gap-1.5"
+            >
               <Database className="w-3 h-3 text-ink-muted shrink-0" />
-              <span>
+              <span className="truncate">
                 {stats.db_size_kb} KB DB · {stats.run_count} runs
               </span>
             </div>
-          </div>
+          </article>
 
           {/* 3. Go tsnet Runtime — positive/output live runtime accent in emerald */}
-          <div className="p-4 rounded-lg bg-surface border border-border space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="label-display text-[11px] font-medium text-ink-muted">
+          <article
+            data-slot="card"
+            className="rounded-lg bg-surface border border-border flex flex-col justify-between overflow-hidden"
+          >
+            <div data-slot="card-header" className="px-4 pt-3.5 pb-1 flex items-center justify-between gap-2">
+              <span
+                data-slot="card-title"
+                className="label-display text-[11px] font-medium text-ink-muted"
+              >
                 Go tsnet Runtime
               </span>
               <Server className="w-3.5 h-3.5 text-series-output shrink-0" />
             </div>
-            <div className="text-2xl font-mono font-semibold text-ink tabular-nums">
-              {(stats.go_heap_mb || 0).toFixed(1)} MB
+            <div data-slot="card-content" className="px-4 py-2 space-y-2.5">
+              <div className="text-2xl font-mono font-semibold text-ink tabular-nums">
+                {(stats.go_heap_mb || 0).toFixed(1)} MB
+              </div>
+              <SegmentedBar
+                label="Go runtime heap usage"
+                pct={heapPct}
+                activeClass="bg-series-output"
+              />
             </div>
-            <SegmentedBar pct={heapPct} activeClass="bg-series-output" />
-            <div className="text-[11px] font-mono text-ink-secondary tabular-nums">
+            <div
+              data-slot="card-footer"
+              className="px-4 py-2.5 border-t border-border-subtle bg-sunken/40 text-[11px] font-mono text-ink-secondary tabular-nums"
+            >
               {stats.goroutines} goroutines ·{" "}
               <span
                 className={
@@ -194,12 +421,18 @@ export function TelemetryPane() {
                 {stats.active_runs} active
               </span>
             </div>
-          </div>
+          </article>
 
           {/* 4. System & Uptime — emerald positive/online indicator */}
-          <div className="p-4 rounded-lg bg-surface border border-border space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="label-display text-[11px] font-medium text-ink-muted">
+          <article
+            data-slot="card"
+            className="rounded-lg bg-surface border border-border flex flex-col justify-between overflow-hidden"
+          >
+            <div data-slot="card-header" className="px-4 pt-3.5 pb-1 flex items-center justify-between gap-2">
+              <span
+                data-slot="card-title"
+                className="label-display text-[11px] font-medium text-ink-muted"
+              >
                 System &amp; Uptime
               </span>
               <Activity
@@ -208,14 +441,92 @@ export function TelemetryPane() {
                 }`}
               />
             </div>
-            <div className="text-2xl font-mono font-semibold text-ink tabular-nums">
-              {formatUptime(stats.daemon_uptime_secs)}
+            <div data-slot="card-content" className="px-4 py-2 space-y-2.5">
+              <div className="text-2xl font-mono font-semibold text-ink tabular-nums">
+                {formatUptime(stats.daemon_uptime_secs)}
+              </div>
+              <SegmentedBar
+                label="Daemon uptime availability"
+                pct={uptimePct}
+                activeClass="bg-series-output"
+              />
             </div>
-            <SegmentedBar pct={uptimePct} activeClass="bg-series-output" />
-            <div className="text-[11px] font-mono text-ink-secondary truncate">
+            <div
+              data-slot="card-footer"
+              className="px-4 py-2.5 border-t border-border-subtle bg-sunken/40 text-[11px] font-mono text-ink-secondary truncate"
+            >
               {stats.service || "harness-phone"} · {stats.os || "--"}/
               {stats.arch || "--"} · {stats.kernel || "--"}
             </div>
+          </article>
+        </div>
+
+        {/* Host & Subsystems Structured Table Card */}
+        <div
+          data-slot="card"
+          className="rounded-lg bg-surface border border-border overflow-hidden"
+        >
+          <div
+            data-slot="card-header"
+            className="px-4 py-3 border-b border-border-subtle flex items-center justify-between gap-2"
+          >
+            <h3
+              data-slot="card-title"
+              className="label-display text-xs font-medium text-ink-secondary"
+            >
+              Host &amp; Subsystems
+            </h3>
+            <span className="text-[11px] font-mono text-ink-muted tabular-nums">
+              {subsystemRows.length} checks
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-border-subtle bg-sunken/50">
+                  <th
+                    scope="col"
+                    className="label-display px-4 py-2 text-[10px] font-medium text-ink-muted"
+                  >
+                    Subsystem
+                  </th>
+                  <th
+                    scope="col"
+                    className="label-display px-4 py-2 text-[10px] font-medium text-ink-muted"
+                  >
+                    Live Detail
+                  </th>
+                  <th
+                    scope="col"
+                    className="label-display px-4 py-2 text-[10px] font-medium text-ink-muted text-right"
+                  >
+                    Status
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-subtle">
+                {subsystemRows.map((row) => (
+                  <tr
+                    key={row.name}
+                    className="hover:bg-surface-hover/50 transition-colors"
+                  >
+                    <td className="px-4 py-2.5 text-xs font-medium text-ink whitespace-nowrap">
+                      {row.name}
+                    </td>
+                    <td className="px-4 py-2.5 text-xs font-mono text-ink-secondary tabular-nums max-w-md truncate">
+                      {row.detail}
+                    </td>
+                    <td className="px-4 py-2.5 text-right">
+                      <StatusBadge
+                        tone={row.tone}
+                        label={row.status}
+                        pulse={row.pulse}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
 
@@ -236,14 +547,14 @@ export function TelemetryPane() {
                 }}
                 className="group flex items-center justify-between gap-3 px-3.5 py-3 rounded-lg bg-surface hover:bg-surface-hover border border-border hover:border-border-bright text-left cursor-pointer transition-colors"
               >
-                <div className="min-w-0">
+                <div className="min-w-0 space-y-1">
                   <div className="text-xs font-medium text-ink">
                     {diag.label}
                   </div>
-                  <div className="text-[11px] font-mono text-ink-secondary mt-0.5 truncate">
+                  <div className="inline-block max-w-full truncate px-1.5 py-0.5 rounded-sm bg-sunken border border-border-subtle text-[11px] font-mono text-ink-secondary">
                     {diag.cmd}
                   </div>
-                  <div className="text-[11px] text-ink-muted mt-0.5">
+                  <div className="text-[11px] text-ink-muted">
                     {diag.description}
                   </div>
                 </div>

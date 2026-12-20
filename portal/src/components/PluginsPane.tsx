@@ -1,14 +1,22 @@
 import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
   Code2,
   FolderCode,
+  Loader2,
   Play,
   Plus,
   Puzzle,
   RefreshCw,
+  RotateCcw,
   Save,
+  Search,
   Trash2,
+  X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import * as api from "../api";
 import { useApp } from "../store";
 import type { PluginArg, PluginDetail, PluginManifest } from "../types";
@@ -45,9 +53,141 @@ function buildDefaultArgValues(args: PluginArg[]): Record<string, string> {
   return next;
 }
 
+function categoryBadgeTone(category: string): string {
+  const normalized = category.trim().toLowerCase();
+  if (normalized === "system") {
+    return "border-accent/30 bg-accent/10 text-accent";
+  }
+  if (normalized === "network") {
+    return "border-success/30 bg-success/10 text-success";
+  }
+  return "border-border-subtle bg-sunken text-ink-secondary";
+}
+
+function DeletePluginDialog({
+  open,
+  pluginName,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  open: boolean;
+  pluginName: string;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const confirmBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const prevActive = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    confirmBtnRef.current?.focus();
+
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape" && !busy) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      document.body.style.overflow = prevOverflow;
+      prevActive?.focus?.();
+    };
+  }, [busy, onCancel, open]);
+
+  if (!open || typeof document === "undefined") return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 bg-canvas/80 backdrop-blur-[1px] flex items-center justify-center p-4"
+      onMouseDown={(ev) => {
+        if (ev.target === ev.currentTarget && !busy) {
+          onCancel();
+        }
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-plugin-dialog-title"
+        aria-describedby="delete-plugin-dialog-desc"
+        data-slot="card"
+        className="w-full max-w-md rounded-lg bg-surface-raised border border-border shadow-2xl overflow-hidden"
+      >
+        <div className="px-5 py-4 border-b border-border-subtle flex items-start gap-3">
+          <div className="w-8 h-8 rounded-md bg-destructive/10 border border-destructive/30 flex items-center justify-center text-destructive shrink-0 mt-0.5">
+            <AlertTriangle className="w-4 h-4" />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <h3
+              id="delete-plugin-dialog-title"
+              className="label-display text-sm font-medium text-ink"
+            >
+              Delete plugin?
+            </h3>
+            <p
+              id="delete-plugin-dialog-desc"
+              className="text-xs text-ink-secondary leading-relaxed"
+            >
+              This permanently removes{" "}
+              <code className="px-1 py-0.5 rounded-sm bg-sunken border border-border-subtle text-ink">
+                plugins/{pluginName}
+              </code>{" "}
+              from your Pixel 7 Pro. This action cannot be undone.
+            </p>
+          </div>
+        </div>
+
+        <div className="px-5 py-3 bg-surface/60 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onCancel}
+            className="px-3 py-1.5 rounded-md bg-surface-raised hover:bg-surface-hover disabled:opacity-50 border border-border hover:border-border-bright text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            ref={confirmBtnRef}
+            type="button"
+            data-confirm="true"
+            disabled={busy}
+            aria-busy={busy}
+            onClick={onConfirm}
+            className="px-3.5 py-1.5 rounded-md bg-destructive hover:bg-destructive/90 disabled:opacity-50 text-destructive-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            {busy ? (
+              <Loader2
+                data-icon="inline-start"
+                className="w-3.5 h-3.5 animate-spin"
+              />
+            ) : (
+              <Trash2 data-icon="inline-start" className="w-3.5 h-3.5" />
+            )}
+            <span>{busy ? "Deleting..." : "Confirm Delete"}</span>
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 export function PluginsPane() {
-  const { baseUrl, pluginsInfo, refreshPlugins, launchPlugin, notify } =
-    useApp();
+  const {
+    baseUrl,
+    healthErr,
+    pluginsInfo,
+    refreshPlugins,
+    launchPlugin,
+    notify,
+  } = useApp();
 
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [creatingNew, setCreatingNew] = useState(false);
@@ -55,6 +195,10 @@ export function PluginsPane() {
   const [argValues, setArgValues] = useState<Record<string, string>>({});
   const [runError, setRunError] = useState<string | null>(null);
   const [runningPlugin, setRunningPlugin] = useState(false);
+  const [refreshingCatalog, setRefreshingCatalog] = useState(false);
+  const [catalogFilter, setCatalogFilter] = useState("");
+  const [mobileCatalogOpen, setMobileCatalogOpen] = useState(true);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   // Editor state
   const [edSlug, setEdSlug] = useState("");
@@ -134,6 +278,26 @@ export function PluginsPane() {
     if (!selectedName) return null;
     return pluginsInfo.plugins.find((p) => p.name === selectedName) ?? null;
   }, [pluginsInfo.plugins, selectedName]);
+
+  const filteredPlugins = useMemo(() => {
+    const q = catalogFilter.trim().toLowerCase();
+    if (!q) return pluginsInfo.plugins;
+    return pluginsInfo.plugins.filter((p) => {
+      const haystack = `${p.name} ${p.title} ${p.category} ${p.description} ${p.output_mode}`.toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [catalogFilter, pluginsInfo.plugins]);
+
+  const handleRefreshCatalog = async () => {
+    if (refreshingCatalog) return;
+    setRefreshingCatalog(true);
+    try {
+      await refreshPlugins();
+      notify("Refreshed Python plugins");
+    } finally {
+      setRefreshingCatalog(false);
+    }
+  };
 
   const startNewPlugin = () => {
     setCreatingNew(true);
@@ -291,12 +455,14 @@ export function PluginsPane() {
     setEdMsg(null);
     try {
       await api.deletePlugin(baseUrl, target);
+      setConfirmDeleteOpen(false);
       setSelectedName(null);
       setCreatingNew(false);
       await refreshPlugins();
       notify(`Deleted plugin '${target}'`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      setConfirmDeleteOpen(false);
       setEdMsg({ kind: "error", text: `Delete failed: ${msg}` });
       notify(`Delete failed: ${msg}`);
     } finally {
@@ -318,10 +484,18 @@ export function PluginsPane() {
     });
   };
 
+  const inputFocusCls =
+    "focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/35";
+
   return (
     <section className="flex-1 min-h-0 flex flex-col md:flex-row bg-canvas overflow-hidden">
       {/* Left: Plugin Catalog */}
-      <aside className="w-full md:w-80 max-h-64 md:max-h-none shrink-0 bg-surface border-b md:border-b-0 md:border-r border-border flex flex-col min-h-0">
+      <aside
+        aria-label="Python Plugins Catalog"
+        className={`w-full md:w-84 shrink-0 bg-surface border-b md:border-b-0 md:border-r border-border flex flex-col min-h-0 ${
+          mobileCatalogOpen ? "max-h-72 md:max-h-none" : "max-h-none"
+        }`}
+      >
         <div className="h-10 px-3 border-b border-border flex items-center justify-between gap-2 select-none">
           <div className="flex items-center gap-2 min-w-0">
             <Puzzle className="w-4 h-4 text-ink-secondary shrink-0" />
@@ -332,15 +506,18 @@ export function PluginsPane() {
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              disabled={refreshingCatalog}
+              aria-busy={refreshingCatalog}
               onClick={() => {
-                void refreshPlugins();
-                notify("Refreshed Python plugins");
+                void handleRefreshCatalog();
               }}
               aria-label="Refresh plugins"
               title="Refresh plugins from Pixel 7 Pro"
-              className="p-1 rounded-sm bg-surface-raised hover:bg-surface-hover border border-border hover:border-border-bright text-ink-secondary hover:text-ink cursor-pointer transition-colors"
+              className="p-1 rounded-sm bg-surface-raised hover:bg-surface-hover disabled:opacity-50 border border-border hover:border-border-bright text-ink-secondary hover:text-ink cursor-pointer transition-colors"
             >
-              <RefreshCw className="w-3 h-3" />
+              <RefreshCw
+                className={`w-3 h-3 ${refreshingCatalog ? "animate-spin" : ""}`}
+              />
             </button>
             <button
               type="button"
@@ -350,22 +527,48 @@ export function PluginsPane() {
               <Plus className="w-3 h-3" />
               <span>New</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setMobileCatalogOpen((v) => !v)}
+              aria-expanded={mobileCatalogOpen}
+              aria-label={
+                mobileCatalogOpen ? "Collapse plugin catalog" : "Expand plugin catalog"
+              }
+              className="md:hidden p-1 rounded-sm bg-surface-raised hover:bg-surface-hover border border-border text-ink-secondary hover:text-ink cursor-pointer transition-colors"
+            >
+              {mobileCatalogOpen ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
           </div>
         </div>
 
         {/* Python runtime status banner */}
-        <div className="px-3 py-2 border-b border-border bg-sunken space-y-1 text-[11px] font-mono">
+        <div className="px-3 py-2 border-b border-border bg-sunken space-y-1.5 text-[11px] font-mono">
           <div className="flex items-center justify-between gap-2">
             <span
-              className={
+              data-slot="badge"
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] truncate ${
                 pluginsInfo.python_installed
-                  ? "text-success truncate"
-                  : "text-error truncate"
-              }
+                  ? "border-success/30 bg-success/10 text-success"
+                  : "border-error/35 bg-error/10 text-error"
+              }`}
             >
-              {pluginsInfo.python_installed
-                ? `● ${pluginsInfo.python_version || "python3"}`
-                : "○ python3 not found"}
+              <span
+                aria-hidden="true"
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  pluginsInfo.python_installed
+                    ? "bg-success motion-safe:animate-pulse"
+                    : "bg-error"
+                }`}
+              />
+              <span className="truncate">
+                {pluginsInfo.python_installed
+                  ? pluginsInfo.python_version || "python3"
+                  : "python3 not found"}
+              </span>
             </span>
             <span className="text-ink-muted tabular-nums shrink-0">
               {pluginsInfo.plugins.length} plugins
@@ -381,80 +584,175 @@ export function PluginsPane() {
           )}
         </div>
 
-        {/* Catalog List: flat hairline-separated rows */}
-        <div className="flex-1 overflow-y-auto divide-y divide-border-subtle">
-          {pluginsInfo.plugins.length === 0 ? (
-            <div className="px-3 py-6 text-center text-xs text-ink-muted">
-              No plugins found. Click <span className="text-ink">+ New</span> to create one.
+        <div
+          className={`${
+            mobileCatalogOpen ? "flex" : "hidden md:flex"
+          } flex-1 min-h-0 flex-col`}
+        >
+          {/* Compact catalog filter */}
+          {pluginsInfo.plugins.length > 0 && (
+            <div className="px-2.5 py-2 border-b border-border-subtle bg-surface">
+              <div className="relative flex items-center">
+                <Search
+                  aria-hidden="true"
+                  className="w-3 h-3 text-ink-muted absolute left-2.5 pointer-events-none"
+                />
+                <input
+                  type="text"
+                  aria-label="Filter plugins"
+                  value={catalogFilter}
+                  onChange={(ev) => setCatalogFilter(ev.target.value)}
+                  placeholder="Filter plugins..."
+                  className={`w-full bg-sunken border border-border rounded-md pl-7 pr-7 py-1 text-xs font-mono text-ink placeholder:text-ink-muted ${inputFocusCls}`}
+                />
+                {catalogFilter && (
+                  <button
+                    type="button"
+                    aria-label="Clear plugin filter"
+                    onClick={() => setCatalogFilter("")}
+                    className="absolute right-2 text-ink-muted hover:text-ink cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
             </div>
-          ) : (
-            pluginsInfo.plugins.map((p) => {
-              const isSelected = !creatingNew && selectedName === p.name;
-              return (
+          )}
+
+          {/* Table-like column header */}
+          <div
+            aria-hidden="true"
+            className="px-3 py-1.5 bg-sunken/70 border-b border-border-subtle flex items-center justify-between gap-2 label-display text-[10px] font-medium text-ink-muted select-none"
+          >
+            <span>Plugin</span>
+            <span>Category · Status</span>
+          </div>
+
+          {/* Structured hairline-separated table-like rows */}
+          <div className="flex-1 overflow-y-auto divide-y divide-border-subtle">
+            {healthErr && pluginsInfo.plugins.length === 0 ? (
+              <div role="alert" className="p-3 m-2.5 rounded-md bg-error/10 border border-error/30 space-y-2 text-xs">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 text-error shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <div className="label-display text-[10px] font-medium text-error">
+                      Catalog Unavailable
+                    </div>
+                    <p className="text-[11px] font-mono text-ink-secondary break-words mt-0.5">
+                      {healthErr}
+                    </p>
+                  </div>
+                </div>
                 <button
-                  key={p.name}
                   type="button"
                   onClick={() => {
-                    void loadPluginIntoEditor(p.name);
+                    void handleRefreshCatalog();
                   }}
-                  className={`w-full text-left px-3 py-2.5 cursor-pointer transition-colors space-y-1 ${
-                    isSelected
-                      ? "bg-surface-active text-ink"
-                      : "bg-transparent hover:bg-surface-hover"
-                  }`}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-surface-raised hover:bg-surface-hover border border-border text-[11px] text-ink cursor-pointer"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-ink truncate">
-                      {p.title || p.name}
-                    </span>
-                    {p.category && (
-                      <span className="text-[10px] font-mono text-ink-muted shrink-0">
-                        {p.category}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-ink-muted">
-                    <span className="truncate">
-                      plugins/{p.name}
-                    </span>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="px-1.5 py-0.5 rounded-sm border border-border-subtle text-ink-muted">
-                        {p.output_mode || "markdown"}
-                      </span>
-                      {p.has_venv && (
-                        <span
-                          title="Plugin has isolated Python .venv"
-                          className="px-1.5 py-0.5 rounded-sm border border-border-subtle text-ink-secondary"
-                        >
-                          venv
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  {p.description && (
-                    <p className="text-[11px] text-ink-secondary leading-snug line-clamp-2">
-                      {p.description}
-                    </p>
-                  )}
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Retry</span>
                 </button>
-              );
-            })
-          )}
+              </div>
+            ) : filteredPlugins.length === 0 ? (
+              <div className="px-3 py-6 text-center text-xs text-ink-muted">
+                {pluginsInfo.plugins.length === 0 ? (
+                  <>
+                    No plugins found. Click{" "}
+                    <span className="text-ink">+ New</span> to create one.
+                  </>
+                ) : (
+                  <>No plugins matching &ldquo;{catalogFilter}&rdquo;.</>
+                )}
+              </div>
+            ) : (
+              filteredPlugins.map((p) => {
+                const isSelected = !creatingNew && selectedName === p.name;
+                return (
+                  <button
+                    key={p.name}
+                    type="button"
+                    aria-current={isSelected ? "true" : undefined}
+                    onClick={() => {
+                      void loadPluginIntoEditor(p.name);
+                    }}
+                    className={`w-full text-left px-3 py-2.5 cursor-pointer transition-colors space-y-1.5 border-l-2 ${
+                      isSelected
+                        ? "border-l-accent bg-surface-active text-ink"
+                        : "border-l-transparent bg-transparent hover:bg-surface-hover"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-ink truncate">
+                        {p.title || p.name}
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {p.category && (
+                          <span
+                            data-slot="badge"
+                            className={`px-1.5 py-0.5 rounded-sm border text-[10px] font-mono leading-none ${categoryBadgeTone(p.category)}`}
+                          >
+                            {p.category}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-ink-muted">
+                      <span className="truncate">plugins/{p.name}</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span
+                          data-slot="badge"
+                          className="px-1.5 py-0.5 rounded-sm bg-sunken border border-border-subtle text-ink-secondary leading-none"
+                        >
+                          {p.output_mode || "markdown"}
+                        </span>
+                        {p.has_venv && (
+                          <span
+                            data-slot="badge"
+                            title="Plugin has isolated Python .venv"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-success/10 border border-success/30 text-success leading-none"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="w-1 h-1 rounded-full bg-success"
+                            />
+                            <span>venv</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {p.description && (
+                      <p className="text-[11px] text-ink-secondary leading-snug line-clamp-2">
+                        {p.description}
+                      </p>
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
         </div>
       </aside>
 
       {/* Right: Runner & Inline Python Studio */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
-        {/* Tab bar */}
+        {/* Mode Switcher Bar (role="group" + aria-pressed to keep button role intact) */}
         <div className="h-10 shrink-0 px-4 bg-surface border-b border-border flex items-center justify-between gap-3 select-none">
-          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-md bg-sunken border border-border">
+          <div
+            role="group"
+            aria-label="Plugin studio mode"
+            className="inline-flex items-center gap-0.5 p-0.5 rounded-md bg-sunken border border-border"
+          >
             {!creatingNew && (
               <button
                 type="button"
+                aria-pressed={activeTab === "run"}
                 onClick={() => setActiveTab("run")}
                 className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-sm text-xs font-medium cursor-pointer transition-colors border ${
                   activeTab === "run"
-                    ? "bg-surface-active text-ink border-[var(--warm-glow)]"
+                    ? "bg-surface-active text-ink border-accent/40"
                     : "text-ink-secondary hover:text-ink hover:bg-surface-hover border-transparent"
                 }`}
               >
@@ -464,10 +762,11 @@ export function PluginsPane() {
             )}
             <button
               type="button"
+              aria-pressed={activeTab === "code" || creatingNew}
               onClick={() => setActiveTab("code")}
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-sm text-xs font-medium cursor-pointer transition-colors border ${
                 activeTab === "code" || creatingNew
-                  ? "bg-surface-active text-ink border-[var(--warm-glow)]"
+                  ? "bg-surface-active text-ink border-accent/40"
                   : "text-ink-secondary hover:text-ink hover:bg-surface-hover border-transparent"
               }`}
             >
@@ -478,7 +777,9 @@ export function PluginsPane() {
 
           <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-mono text-ink-muted truncate">
             <FolderCode className="w-3.5 h-3.5 shrink-0 text-ink-muted" />
-            <span className="truncate">{pluginsInfo.plugins_dir || "~/harness/plugins"}</span>
+            <span className="truncate">
+              {pluginsInfo.plugins_dir || "~/harness/plugins"}
+            </span>
           </div>
         </div>
 
@@ -486,133 +787,189 @@ export function PluginsPane() {
         <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
           {activeTab === "run" && !creatingNew ? (
             selectedManifest ? (
-              <div className="max-w-2xl mx-auto rounded-lg bg-surface-raised border border-border p-5 sm:p-6 space-y-5">
-                <div className="flex items-start justify-between gap-3 flex-wrap">
+              <article
+                data-slot="card"
+                className="max-w-2xl mx-auto rounded-lg bg-surface-raised border border-border overflow-hidden"
+              >
+                <div
+                  data-slot="card-header"
+                  className="px-5 sm:px-6 py-4 sm:py-5 border-b border-border-subtle flex items-start justify-between gap-3 flex-wrap"
+                >
                   <div className="space-y-1.5 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="font-display text-lg font-medium tracking-wide text-ink">
+                      <h2
+                        data-slot="card-title"
+                        className="font-display text-lg font-medium tracking-wide text-ink"
+                      >
                         {selectedManifest.title || selectedManifest.name}
                       </h2>
-                      <span className="px-2 py-0.5 rounded-sm text-[10px] font-mono bg-sunken text-ink-secondary border border-border">
+                      {selectedManifest.category && (
+                        <span
+                          data-slot="badge"
+                          className={`px-2 py-0.5 rounded-sm text-[10px] font-mono border ${categoryBadgeTone(selectedManifest.category)}`}
+                        >
+                          {selectedManifest.category}
+                        </span>
+                      )}
+                      <span
+                        data-slot="badge"
+                        className="px-2 py-0.5 rounded-sm text-[10px] font-mono bg-sunken text-ink-secondary border border-border"
+                      >
                         {selectedManifest.output_mode || "markdown"}
                       </span>
                       {selectedManifest.has_venv && (
-                        <span className="px-2 py-0.5 rounded-sm text-[10px] font-mono bg-sunken text-ink-secondary border border-border">
-                          .venv active
+                        <span
+                          data-slot="badge"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-[10px] font-mono bg-success/10 text-success border border-success/30"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="w-1.5 h-1.5 rounded-full bg-success"
+                          />
+                          <span>.venv active</span>
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-ink-secondary leading-relaxed">
+                    <p
+                      data-slot="card-description"
+                      className="text-xs text-ink-secondary leading-relaxed"
+                    >
                       {selectedManifest.description}
                     </p>
                   </div>
-                  <span className="text-[11px] font-mono text-ink-muted shrink-0">
+                  <span className="text-[11px] font-mono text-ink-muted shrink-0 px-2 py-0.5 rounded-sm bg-sunken border border-border-subtle">
                     plugins/{selectedManifest.name}/
                     {selectedManifest.entrypoint || "main.py"}
                   </span>
                 </div>
 
-                {selectedManifest.args.length > 0 && (
-                  <div className="space-y-3.5 pt-4 border-t border-border-subtle">
-                    {selectedManifest.args.map((arg) => {
-                      const fieldId = `plugin-arg-${selectedManifest.name}-${arg.name}`;
-                      const value = argValues[arg.name] ?? arg.default ?? "";
-                      const label = arg.label?.trim() || arg.name;
-                      const argType = arg.type || "text";
+                <div data-slot="card-content" className="p-5 sm:p-6 space-y-5">
+                  {selectedManifest.args.length > 0 ? (
+                    <div className="space-y-4">
+                      {selectedManifest.args.map((arg) => {
+                        const fieldId = `plugin-arg-${selectedManifest.name}-${arg.name}`;
+                        const value = argValues[arg.name] ?? arg.default ?? "";
+                        const label = arg.label?.trim() || arg.name;
+                        const argType = arg.type || "text";
 
-                      return (
-                        <div key={arg.name} className="space-y-1.5">
-                          <label
-                            htmlFor={fieldId}
-                            className="text-xs text-ink-secondary flex items-center gap-1.5 flex-wrap"
-                          >
-                            <span className="font-medium text-ink">{label}</span>
-                            <span className="text-[10px] font-mono text-ink-muted">
-                              ({arg.name})
-                            </span>
-                            {arg.required && (
-                              <span className="px-1.5 py-0.5 rounded-sm bg-error/10 border border-error/35 text-[10px] font-mono text-error">
-                                required
+                        return (
+                          <div key={arg.name} className="space-y-2">
+                            <label
+                              htmlFor={fieldId}
+                              className="text-xs text-ink-secondary flex items-center gap-1.5 flex-wrap"
+                            >
+                              <span className="font-medium text-ink">
+                                {label}
                               </span>
+                              <span className="text-[10px] font-mono text-ink-muted">
+                                ({arg.name})
+                              </span>
+                              {arg.required && (
+                                <span
+                                  data-slot="badge"
+                                  className="px-1.5 py-0.5 rounded-sm bg-error/10 border border-error/35 text-[10px] font-mono text-error"
+                                >
+                                  required
+                                </span>
+                              )}
+                            </label>
+
+                            {argType === "textarea" ? (
+                              <textarea
+                                id={fieldId}
+                                rows={4}
+                                required={Boolean(arg.required)}
+                                placeholder={arg.placeholder ?? ""}
+                                value={value}
+                                onChange={(ev) => {
+                                  setRunError(null);
+                                  const next = ev.target.value;
+                                  setArgValues((prev) => ({
+                                    ...prev,
+                                    [arg.name]: next,
+                                  }));
+                                }}
+                                className={`w-full bg-sunken border border-border rounded-md px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-muted resize-y ${inputFocusCls}`}
+                              />
+                            ) : (
+                              <input
+                                id={fieldId}
+                                type={
+                                  argType === "number"
+                                    ? "number"
+                                    : argType === "url"
+                                      ? "url"
+                                      : "text"
+                                }
+                                step={argType === "number" ? "any" : undefined}
+                                required={Boolean(arg.required)}
+                                placeholder={arg.placeholder ?? ""}
+                                value={value}
+                                onChange={(ev) => {
+                                  setRunError(null);
+                                  const next = ev.target.value;
+                                  setArgValues((prev) => ({
+                                    ...prev,
+                                    [arg.name]: next,
+                                  }));
+                                }}
+                                className={`w-full bg-sunken border border-border rounded-md px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-muted ${inputFocusCls}`}
+                              />
                             )}
-                          </label>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-xs font-mono text-ink-muted">
+                      This plugin takes no input arguments.
+                    </p>
+                  )}
 
-                          {argType === "textarea" ? (
-                            <textarea
-                              id={fieldId}
-                              rows={4}
-                              required={Boolean(arg.required)}
-                              placeholder={arg.placeholder ?? ""}
-                              value={value}
-                              onChange={(ev) => {
-                                setRunError(null);
-                                const next = ev.target.value;
-                                setArgValues((prev) => ({
-                                  ...prev,
-                                  [arg.name]: next,
-                                }));
-                              }}
-                              className="w-full bg-sunken border border-border focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)] rounded-md px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-muted resize-y"
-                            />
-                          ) : (
-                            <input
-                              id={fieldId}
-                              type={
-                                argType === "number"
-                                  ? "number"
-                                  : argType === "url"
-                                    ? "url"
-                                    : "text"
-                              }
-                              step={argType === "number" ? "any" : undefined}
-                              required={Boolean(arg.required)}
-                              placeholder={arg.placeholder ?? ""}
-                              value={value}
-                              onChange={(ev) => {
-                                setRunError(null);
-                                const next = ev.target.value;
-                                setArgValues((prev) => ({
-                                  ...prev,
-                                  [arg.name]: next,
-                                }));
-                              }}
-                              className="w-full bg-sunken border border-border focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)] rounded-md px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-muted"
-                            />
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+                  {runError && (
+                    <div
+                      role="alert"
+                      className="rounded-md bg-error/10 border border-error/35 px-3 py-2.5 text-xs font-mono text-error flex items-center gap-2"
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{runError}</span>
+                    </div>
+                  )}
+                </div>
 
-                {runError && (
-                  <div
-                    role="alert"
-                    className="rounded-md bg-error/10 border border-error/35 px-3 py-2 text-xs font-mono text-error"
-                  >
-                    {runError}
-                  </div>
-                )}
-
-                <div className="pt-2 flex items-center justify-between gap-3 flex-wrap">
+                <div
+                  data-slot="card-footer"
+                  className="px-5 sm:px-6 py-3.5 bg-surface/60 border-t border-border-subtle flex items-center justify-between gap-3 flex-wrap"
+                >
                   <span className="text-[11px] font-mono text-ink-muted">
                     Streams live via WSS &amp; persists output to SQLite
                   </span>
                   <button
                     type="button"
                     disabled={runningPlugin}
+                    aria-busy={runningPlugin}
                     onClick={() => {
                       void handleRunSelected();
                     }}
-                    className="px-5 py-2 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 text-primary-foreground text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className="px-5 py-2 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:pointer-events-none text-primary-foreground text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
-                    <Play className="w-3.5 h-3.5" />
+                    {runningPlugin ? (
+                      <Loader2
+                        data-icon="inline-start"
+                        className="w-3.5 h-3.5 animate-spin"
+                      />
+                    ) : (
+                      <Play
+                        data-icon="inline-start"
+                        className="w-3.5 h-3.5"
+                      />
+                    )}
                     <span>
                       {runningPlugin ? "Launching..." : "Run on Pixel 7 Pro"}
                     </span>
                   </button>
                 </div>
-              </div>
+              </article>
             ) : (
               <div className="py-16 text-center text-xs text-ink-muted">
                 Select a Python plugin from the left list or click + New to
@@ -621,184 +978,194 @@ export function PluginsPane() {
             )
           ) : (
             /* Edit Python & Manifest Tab */
-            <div className="max-w-4xl mx-auto rounded-lg bg-surface-raised border border-border p-5 sm:p-6 space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div className="space-y-1">
-                  <label
-                    htmlFor="plugin-ed-slug"
-                    className="block text-[11px] text-ink-secondary font-mono"
-                  >
-                    Slug (folder name)
-                  </label>
-                  <input
-                    id="plugin-ed-slug"
-                    type="text"
-                    value={edSlug}
-                    disabled={!creatingNew}
-                    onChange={(ev) => setEdSlug(ev.target.value)}
-                    placeholder="my-plugin"
-                    className="w-full bg-sunken disabled:opacity-55 border border-border rounded-md px-2.5 py-1.5 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)]"
-                  />
-                </div>
+            <article
+              data-slot="card"
+              className="max-w-4xl mx-auto rounded-lg bg-surface-raised border border-border overflow-hidden"
+            >
+              <div data-slot="card-content" className="p-5 sm:p-6 space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="plugin-ed-slug"
+                      className="block text-[11px] text-ink-secondary font-mono"
+                    >
+                      Slug (folder name)
+                    </label>
+                    <input
+                      id="plugin-ed-slug"
+                      type="text"
+                      value={edSlug}
+                      disabled={!creatingNew}
+                      onChange={(ev) => setEdSlug(ev.target.value)}
+                      placeholder="my-plugin"
+                      className={`w-full bg-sunken disabled:opacity-55 border border-border rounded-md px-2.5 py-1.5 text-xs font-mono text-ink placeholder:text-ink-muted ${inputFocusCls}`}
+                    />
+                  </div>
 
-                <div className="space-y-1">
-                  <label
-                    htmlFor="plugin-ed-title"
-                    className="block text-[11px] text-ink-secondary font-mono"
-                  >
-                    Title
-                  </label>
-                  <input
-                    id="plugin-ed-title"
-                    type="text"
-                    value={edTitle}
-                    onChange={(ev) => setEdTitle(ev.target.value)}
-                    className="w-full bg-sunken border border-border rounded-md px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)]"
-                  />
-                </div>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="plugin-ed-title"
+                      className="block text-[11px] text-ink-secondary font-mono"
+                    >
+                      Title
+                    </label>
+                    <input
+                      id="plugin-ed-title"
+                      type="text"
+                      value={edTitle}
+                      onChange={(ev) => setEdTitle(ev.target.value)}
+                      className={`w-full bg-sunken border border-border rounded-md px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-muted ${inputFocusCls}`}
+                    />
+                  </div>
 
-                <div className="space-y-1">
-                  <span
-                    id="plugin-ed-output-mode-label"
-                    className="block text-[11px] text-ink-secondary font-mono"
-                  >
-                    Output Mode
-                  </span>
-                  <div
-                    id="plugin-ed-output-mode"
-                    role="radiogroup"
-                    aria-labelledby="plugin-ed-output-mode-label"
-                    className="grid grid-cols-2 gap-0.5 p-0.5 rounded-md bg-sunken border border-border"
-                  >
-                    {(
-                      [
-                        {
-                          value: "markdown",
-                          label: "markdown",
-                          title: "markdown (renders in Scratchpad)",
-                        },
-                        {
-                          value: "terminal",
-                          label: "terminal",
-                          title: "terminal (raw console lines)",
-                        },
-                      ] as const
-                    ).map((opt) => {
-                      const selected = edOutputMode === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          role="radio"
-                          aria-checked={selected}
-                          title={opt.title}
-                          onClick={() => setEdOutputMode(opt.value)}
-                          className={`px-2 py-1 rounded-sm text-xs font-mono cursor-pointer transition-colors border ${
-                            selected
-                              ? "bg-surface-active text-ink border-[var(--warm-glow)]"
-                              : "bg-transparent text-ink-secondary hover:text-ink hover:bg-surface-hover border-transparent"
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
+                  <div className="space-y-1.5">
+                    <span
+                      id="plugin-ed-output-mode-label"
+                      className="block text-[11px] text-ink-secondary font-mono"
+                    >
+                      Output Mode
+                    </span>
+                    <div
+                      id="plugin-ed-output-mode"
+                      role="radiogroup"
+                      aria-labelledby="plugin-ed-output-mode-label"
+                      className="grid grid-cols-2 gap-0.5 p-0.5 rounded-md bg-sunken border border-border"
+                    >
+                      {(
+                        [
+                          {
+                            value: "markdown",
+                            label: "markdown",
+                            title: "markdown (renders in Scratchpad)",
+                          },
+                          {
+                            value: "terminal",
+                            label: "terminal",
+                            title: "terminal (raw console lines)",
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const selected = edOutputMode === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            title={opt.title}
+                            onClick={() => setEdOutputMode(opt.value)}
+                            className={`px-2 py-1 rounded-sm text-xs font-mono cursor-pointer transition-colors border ${
+                              selected
+                                ? "bg-surface-active text-ink border-accent/40"
+                                : "bg-transparent text-ink-secondary hover:text-ink hover:bg-surface-hover border-transparent"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div className="md:col-span-2 space-y-1">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                  <div className="md:col-span-2 space-y-1.5">
+                    <label
+                      htmlFor="plugin-ed-desc"
+                      className="block text-[11px] text-ink-secondary font-mono"
+                    >
+                      Description
+                    </label>
+                    <input
+                      id="plugin-ed-desc"
+                      type="text"
+                      value={edDesc}
+                      onChange={(ev) => setEdDesc(ev.target.value)}
+                      className={`w-full bg-sunken border border-border rounded-md px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-muted ${inputFocusCls}`}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="plugin-ed-category"
+                      className="block text-[11px] text-ink-secondary font-mono"
+                    >
+                      Category
+                    </label>
+                    <input
+                      id="plugin-ed-category"
+                      type="text"
+                      value={edCategory}
+                      onChange={(ev) => setEdCategory(ev.target.value)}
+                      className={`w-full bg-sunken border border-border rounded-md px-2.5 py-1.5 text-xs font-mono text-ink placeholder:text-ink-muted ${inputFocusCls}`}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
                   <label
-                    htmlFor="plugin-ed-desc"
-                    className="block text-[11px] text-ink-secondary font-mono"
+                    htmlFor="plugin-ed-code"
+                    className="text-[11px] text-ink-secondary font-mono flex items-center justify-between gap-2 flex-wrap"
                   >
-                    Description
+                    <span>
+                      {edEntrypoint || "main.py"} (reads JSON args on stdin;
+                      print @@LOG:... for console, stdout for Markdown)
+                    </span>
+                    <span className="text-ink-muted">Tab inserts 4 spaces</span>
                   </label>
-                  <input
-                    id="plugin-ed-desc"
-                    type="text"
-                    value={edDesc}
-                    onChange={(ev) => setEdDesc(ev.target.value)}
-                    className="w-full bg-sunken border border-border rounded-md px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)]"
+                  <textarea
+                    id="plugin-ed-code"
+                    rows={15}
+                    spellCheck={false}
+                    value={edCode}
+                    onChange={(ev) => setEdCode(ev.target.value)}
+                    onKeyDown={handleCodeKeyDown}
+                    className={`w-full bg-sunken border border-border rounded-md p-3 text-xs font-mono text-ink resize-y leading-relaxed ${inputFocusCls}`}
                   />
                 </div>
 
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <label
-                    htmlFor="plugin-ed-category"
+                    htmlFor="plugin-ed-args"
                     className="block text-[11px] text-ink-secondary font-mono"
                   >
-                    Category
+                    Args Schema JSON (plugin.json → args)
                   </label>
-                  <input
-                    id="plugin-ed-category"
-                    type="text"
-                    value={edCategory}
-                    onChange={(ev) => setEdCategory(ev.target.value)}
-                    className="w-full bg-sunken border border-border rounded-md px-2.5 py-1.5 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)]"
+                  <textarea
+                    id="plugin-ed-args"
+                    rows={5}
+                    spellCheck={false}
+                    value={edArgsJson}
+                    onChange={(ev) => setEdArgsJson(ev.target.value)}
+                    className={`w-full bg-sunken border border-border rounded-md p-3 text-xs font-mono text-ink-secondary resize-y ${inputFocusCls}`}
                   />
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label
-                  htmlFor="plugin-ed-code"
-                  className="text-[11px] text-ink-secondary font-mono flex items-center justify-between gap-2"
-                >
-                  <span>
-                    {edEntrypoint || "main.py"} (reads JSON args on stdin; print
-                    @@LOG:... for console, stdout for Markdown)
-                  </span>
-                  <span className="text-ink-muted">Tab inserts 4 spaces</span>
-                </label>
-                <textarea
-                  id="plugin-ed-code"
-                  rows={15}
-                  spellCheck={false}
-                  value={edCode}
-                  onChange={(ev) => setEdCode(ev.target.value)}
-                  onKeyDown={handleCodeKeyDown}
-                  className="w-full bg-sunken border border-border rounded-md p-3 text-xs font-mono text-ink focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)] resize-y leading-relaxed"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="plugin-ed-args"
-                  className="block text-[11px] text-ink-secondary font-mono"
-                >
-                  Args Schema JSON (plugin.json → args)
-                </label>
-                <textarea
-                  id="plugin-ed-args"
-                  rows={5}
-                  spellCheck={false}
-                  value={edArgsJson}
-                  onChange={(ev) => setEdArgsJson(ev.target.value)}
-                  className="w-full bg-sunken border border-border rounded-md p-3 text-xs font-mono text-ink-secondary focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)] resize-y"
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-3 pt-2 flex-wrap">
-                <div className="flex items-center gap-2 min-w-0">
+              <div
+                data-slot="card-footer"
+                className="px-5 sm:px-6 py-3.5 bg-surface/60 border-t border-border-subtle flex items-center justify-between gap-3 flex-wrap"
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
                   {!creatingNew && selectedName && (
                     <button
                       type="button"
                       disabled={edBusy}
-                      onClick={() => {
-                        void handleDeletePlugin();
-                      }}
-                      className="px-3 py-1.5 rounded-md bg-destructive/10 hover:bg-destructive/20 disabled:opacity-50 border border-destructive/35 text-xs font-medium text-destructive flex items-center gap-1.5 cursor-pointer transition-colors"
+                      aria-busy={edBusy}
+                      onClick={() => setConfirmDeleteOpen(true)}
+                      className="px-3 py-1.5 rounded-md bg-destructive/10 hover:bg-destructive/20 disabled:opacity-50 disabled:pointer-events-none border border-destructive/35 text-xs font-medium text-destructive flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2
+                        data-icon="inline-start"
+                        className="w-3.5 h-3.5"
+                      />
                       <span>Delete Plugin</span>
                     </button>
                   )}
                   {edMsg && (
                     <span
                       role={edMsg.kind === "error" ? "alert" : "status"}
-                      className={`text-xs font-mono truncate ${
+                      className={`text-xs font-mono break-words ${
                         edMsg.kind === "error" ? "text-error" : "text-success"
                       }`}
                     >
@@ -810,19 +1177,37 @@ export function PluginsPane() {
                 <button
                   type="button"
                   disabled={edBusy}
+                  aria-busy={edBusy}
                   onClick={() => {
                     void handleSavePlugin();
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 text-primary-foreground text-xs font-semibold cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:pointer-events-none text-primary-foreground text-xs font-semibold cursor-pointer transition-colors"
                 >
-                  <Save className="w-3.5 h-3.5" />
+                  {edBusy ? (
+                    <Loader2
+                      data-icon="inline-start"
+                      className="w-3.5 h-3.5 animate-spin"
+                    />
+                  ) : (
+                    <Save data-icon="inline-start" className="w-3.5 h-3.5" />
+                  )}
                   <span>{edBusy ? "Saving..." : "Save Plugin to Phone"}</span>
                 </button>
               </div>
-            </div>
+            </article>
           )}
         </div>
       </div>
+
+      <DeletePluginDialog
+        open={confirmDeleteOpen && Boolean(selectedName)}
+        pluginName={selectedName ?? ""}
+        busy={edBusy}
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={() => {
+          void handleDeletePlugin();
+        }}
+      />
     </section>
   );
 }
