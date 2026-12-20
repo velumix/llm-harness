@@ -1,4 +1,4 @@
-import { Command, PanelLeft, RefreshCw, Settings } from "lucide-react";
+import { AlertTriangle, Command, RefreshCw, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../store";
 import { ProgressBar, Spinner } from "./ui/motion";
@@ -11,8 +11,8 @@ function parseDiskUsedPct(summary: string | undefined): number | null {
   return Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : null;
 }
 
-const TOPBAR_BTN_MOTION =
-  "transition-[background-color,border-color,color,opacity,transform,scale] duration-150 active:duration-100 ease-standard enabled:motion-safe:active:scale-[0.97] motion-reduce:transition-none";
+const PRESS_FILL =
+  "transition-colors duration-[var(--motion-duration-instant)] ease-snappy motion-reduce:transition-none";
 
 export function TopBar() {
   const {
@@ -20,8 +20,6 @@ export function TopBar() {
     healthErr,
     stats,
     baseUrl,
-    sidebarOpen,
-    setSidebarOpen,
     antigravityAuth,
     authModalBusy,
     setView,
@@ -51,11 +49,12 @@ export function TopBar() {
   }, []);
 
   const connected = Boolean(health?.ok);
-  const userLabel = health
-    ? `${health.service} · ${health.user}`
+  const identityText = health ? `${health.service} · ${health.user}` : "";
+  const statusAccessibleLabel = connected
+    ? `Tailscale status: ${identityText}`
     : healthErr
-      ? "tailscale unreachable"
-      : "connecting...";
+      ? `Tailscale status: Offline (${healthErr})`
+      : "Tailscale status: Connecting";
 
   const memPct = Math.max(0, Math.min(100, stats.mem_used_pct || 0));
   const memTextTone =
@@ -84,109 +83,106 @@ export function TopBar() {
   };
 
   return (
-    <header className="h-12 shrink-0 bg-canvas border-b border-border px-2.5 sm:px-3 flex items-center justify-between gap-2 sm:gap-3 select-none overflow-hidden">
-      {/* Left: Mobile Sidebar Toggle + Brand + Tailscale Connection Badge */}
-      <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial">
-        <button
-          type="button"
-          onClick={() => setSidebarOpen((v) => !v)}
-          aria-label={sidebarOpen ? "Close job queue sidebar" : "Open job queue sidebar"}
-          aria-expanded={sidebarOpen}
-          title="Toggle Job Queue Sidebar (Ctrl+B)"
-          className={`md:hidden h-8 w-8 flex items-center justify-center rounded-md bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright focus-visible:border-border-bright text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer shrink-0 ${TOPBAR_BTN_MOTION}`}
-        >
-          <PanelLeft className="w-4 h-4" aria-hidden="true" />
-        </button>
+    <header className="min-h-12 shrink-0 bg-surface border-b border-border px-3 md:px-4 flex items-center justify-between gap-2 md:gap-3 select-none overflow-hidden">
+      {/* Left: Brand and host reachability on one baseline */}
+      <div className="flex items-baseline gap-2 md:gap-3 min-w-0 flex-1 md:flex-initial">
+        <span className="text-action sm:text-section font-semibold text-ink shrink-0">
+          LLM Harness
+        </span>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="w-6 h-6 rounded-sm bg-surface-raised border border-border border-l-2 border-l-accent flex items-center justify-center font-display text-[11px] font-semibold uppercase tracking-[0.06em] text-ink">
-            LH
-          </div>
-          <span className="font-display font-semibold text-sm uppercase tracking-[0.1em] leading-none text-ink hidden sm:inline">
-            LLM Harness
-          </span>
-        </div>
-
-        <div className="h-4 w-px bg-border-subtle hidden sm:block shrink-0" aria-hidden="true" />
+        <span
+          className="self-center h-4 w-px bg-border shrink-0"
+          aria-hidden="true"
+        />
 
         <div
           role="status"
-          aria-label={`Tailscale status: ${userLabel}`}
-          title={healthErr ? `Tailscale unreachable: ${healthErr}` : userLabel}
-          className={`inline-flex items-center gap-1.5 h-6 px-2 sm:px-2.5 rounded-full border text-[11px] font-mono min-w-0 max-w-[135px] sm:max-w-[230px] lg:max-w-xs transition-colors duration-150 motion-reduce:transition-none ${
-            connected
-              ? "border-success/30 bg-surface-raised text-ink"
-              : healthErr
-                ? "border-error/40 bg-error/10 text-error"
-                : "border-border bg-surface text-ink-secondary"
-          }`}
+          aria-label={statusAccessibleLabel}
+          title={healthErr ? `Tailscale unreachable: ${healthErr}` : identityText || "Connecting"}
+          className="inline-flex items-center gap-1 font-mono text-meta min-w-0 max-w-full sm:max-w-[260px] lg:max-w-sm"
         >
-          <span
-            aria-hidden="true"
-            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              connected
-                ? "bg-success motion-safe:animate-status-pulse"
-                : healthErr
-                  ? "bg-error"
-                  : "bg-ink-muted"
-            }`}
-          />
-          <span className="truncate">{userLabel}</span>
+          {connected ? (
+            <>
+              <span aria-hidden="true" className="text-success font-semibold shrink-0">
+                ✓
+              </span>
+              <span className="text-ink truncate">{identityText}</span>
+            </>
+          ) : healthErr ? (
+            <>
+              <AlertTriangle
+                className="w-3.5 h-3.5 text-warning shrink-0"
+                aria-hidden="true"
+              />
+              <span className="text-warning font-semibold shrink-0">Offline</span>
+            </>
+          ) : (
+            <>
+              <span aria-hidden="true" className="text-ink-secondary shrink-0">
+                □
+              </span>
+              <span className="text-ink-secondary truncate">Connecting</span>
+            </>
+          )}
         </div>
       </div>
 
-      {/* Center: Live Pixel 7 Pro Telemetry Strip */}
+      {/* Center: Desktop inline telemetry link */}
       <button
         type="button"
         onClick={() => setView("telemetry")}
         aria-label="Open Pixel 7 Pro Telemetry"
         title="Open Pixel 7 Pro Telemetry"
-        className={`hidden xl:flex items-center gap-2.5 h-7 px-2.5 rounded-md bg-sunken border border-border hover:border-border-bright focus-visible:border-border-bright hover:bg-surface focus-visible:bg-surface active:bg-surface-active text-[11px] font-mono text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer shrink-0 tabular-nums ${TOPBAR_BTN_MOTION}`}
+        className={`hidden xl:inline-flex items-center gap-2 min-h-8 px-2 rounded-sm bg-transparent hover:bg-surface-hover active:bg-surface-active font-mono text-meta text-ink-secondary hover:text-ink cursor-pointer shrink-0 tabular-nums ${PRESS_FILL}`}
       >
-        <div className="flex items-center gap-1.5">
+        <span className="inline-flex items-center gap-1">
           <span>RAM</span>
           <ProgressBar
             value={memPct}
             tone="auto"
-            size="sm"
+            size="xs"
             label="Pixel 7 Pro memory usage"
-            className="w-14"
+            trackClassName="rounded-none"
+            indicatorClassName="rounded-none"
+            className="w-10"
           />
           <span className={`w-8 text-right tabular-nums ${memTextTone}`}>
             {memPct.toFixed(0)}%
           </span>
-        </div>
-        <span className="h-3 w-px bg-border-subtle shrink-0" aria-hidden="true" />
-        <div className="flex items-center gap-1.5 shrink-0">
+        </span>
+        <span className="h-3 w-px bg-border shrink-0" aria-hidden="true" />
+        <span className="inline-flex items-center gap-1 shrink-0">
           <span>Disk</span>
           {diskPct !== null && (
             <ProgressBar
               value={diskPct}
               tone="auto"
-              size="sm"
+              size="xs"
               label="Pixel 7 Pro disk usage"
-              className="w-10"
+              trackClassName="rounded-none"
+              indicatorClassName="rounded-none"
+              className="w-8"
             />
           )}
-          <strong className={`font-medium tabular-nums whitespace-nowrap shrink-0 ${diskTextTone}`}>
+          <strong className={`font-semibold tabular-nums whitespace-nowrap ${diskTextTone}`}>
             {stats.disk_summary || "--"}
           </strong>
-        </div>
-        <span className="h-3 w-px bg-border-subtle shrink-0" aria-hidden="true" />
+        </span>
+        <span className="h-3 w-px bg-border shrink-0" aria-hidden="true" />
         <span>
           Heap{" "}
-          <strong className="text-ink font-medium tabular-nums">
+          <strong className="text-ink font-semibold tabular-nums">
             {(stats.go_heap_mb || 0).toFixed(1)}MB
           </strong>
         </span>
-        <span className="h-3 w-px bg-border-subtle shrink-0" aria-hidden="true" />
+        <span className="h-3 w-px bg-border shrink-0" aria-hidden="true" />
         <span>
           Active{" "}
           <strong
             className={
               stats.active_runs > 0
                 ? "text-accent font-semibold tabular-nums"
-                : "text-ink font-medium tabular-nums"
+                : "text-ink font-semibold tabular-nums"
             }
           >
             {stats.active_runs}
@@ -194,8 +190,8 @@ export function TopBar() {
         </span>
       </button>
 
-      {/* Right: Daemon URL + Google OAuth + Palette + Sync + Settings */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      {/* Right: Desktop URL, Sign-in, Commands + All-viewport Sync & Settings */}
+      <div className="flex items-center gap-2 shrink-0">
         <div className="hidden md:flex relative items-center">
           <input
             type="url"
@@ -209,20 +205,19 @@ export function TopBar() {
                 handleCommitUrl();
               }
             }}
-            className={`w-52 lg:w-72 h-7 border focus:border-accent focus:outline-none rounded-md pl-2.5 text-[11px] font-mono text-ink placeholder:text-ink-muted transition-[background-color,border-color,color] duration-150 ease-standard motion-reduce:transition-none ${
+            className={`w-52 lg:w-68 h-8 rounded-sm bg-canvas border pl-2 font-mono text-meta text-ink placeholder:text-ink-muted ${PRESS_FILL} ${
               isUrlDirty
-                ? "pr-16 bg-warning/[0.06] border-warning/70 hover:border-warning focus-visible:border-warning"
-                : "pr-2.5 bg-sunken border-border hover:border-border-bright focus-visible:border-border-bright"
+                ? "pr-16 border-warning"
+                : "pr-2 border-input hover:border-ink-secondary"
             }`}
             placeholder="https://harness-phone.<tailnet>.ts.net"
           />
           {isUrlDirty && (
             <span
               aria-hidden="true"
-              className="ui-enter-fade-rise pointer-events-none absolute right-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-surface-raised border border-warning/45 text-[9px] font-mono leading-none text-warning"
+              className="ui-enter-fade pointer-events-none absolute right-2 font-mono text-meta font-semibold leading-none text-warning"
             >
-              <span className="w-1 h-1 rounded-full bg-warning" />
-              <span>Enter ↵</span>
+              Enter ↵
             </span>
           )}
         </div>
@@ -248,29 +243,19 @@ export function TopBar() {
           title={
             antigravityAuth.signed_in
               ? "Signed in to Google Antigravity — open Settings"
-              : "One-click Sign in with Google Antigravity"
+              : "Sign in with Google Antigravity"
           }
-          className={`flex items-center gap-1.5 h-8 sm:h-7 px-2 sm:px-2.5 rounded-md border text-[11px] font-medium cursor-pointer shrink-0 disabled:opacity-75 disabled:cursor-not-allowed ${TOPBAR_BTN_MOTION} ${
-            antigravityAuth.signed_in
-              ? "border-border bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover active:bg-surface-active hover:border-border-bright focus-visible:border-border-bright text-ink"
-              : "border-border-bright bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover active:bg-surface-active hover:border-accent/70 focus-visible:border-accent/70 text-ink"
-          }`}
+          className={`hidden md:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-ink cursor-pointer shrink-0 disabled:cursor-not-allowed ${PRESS_FILL}`}
         >
           {authPending ? (
             <Spinner size="sm" data-icon="inline-start" className="text-accent" />
-          ) : (
-            <span
-              aria-hidden="true"
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                antigravityAuth.signed_in ? "bg-success" : "bg-accent"
-              }`}
-            />
-          )}
-          <span className="sm:hidden">
-            {antigravityAuth.signed_in ? "Antigravity ✓" : "Sign in"}
-          </span>
-          <span className="hidden sm:inline">
-            {antigravityAuth.signed_in ? "Antigravity ✓" : "Sign in with Google"}
+          ) : antigravityAuth.signed_in ? (
+            <span aria-hidden="true" className="text-success font-mono text-meta font-semibold">
+              ✓
+            </span>
+          ) : null}
+          <span>
+            {antigravityAuth.signed_in ? "Antigravity" : "Sign in with Google"}
           </span>
         </button>
 
@@ -279,10 +264,10 @@ export function TopBar() {
           onClick={() => setPaletteOpen(true)}
           aria-label="Open Command Palette"
           title="Command Palette (Ctrl+K)"
-          className={`flex items-center gap-1.5 h-8 sm:h-7 px-2 rounded-md bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright focus-visible:border-border-bright text-[11px] text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer shrink-0 ${TOPBAR_BTN_MOTION}`}
+          className={`hidden md:inline-flex items-center gap-1.5 h-8 px-2 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-ink-secondary hover:text-ink cursor-pointer shrink-0 ${PRESS_FILL}`}
         >
-          <Command className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />
-          <kbd className="hidden sm:inline-flex items-center px-1 py-0.5 rounded-sm bg-sunken border border-border-subtle font-mono text-[10px] leading-none text-ink-muted">
+          <Command className="w-4 h-4" aria-hidden="true" />
+          <kbd className="font-mono text-meta text-ink-muted leading-none">
             Ctrl+K
           </kbd>
         </button>
@@ -294,12 +279,12 @@ export function TopBar() {
           aria-busy={syncing || undefined}
           aria-label="Sync daemon state"
           title="Sync daemon state"
-          className={`h-8 w-8 sm:h-7 sm:w-7 flex items-center justify-center rounded-md bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright focus-visible:border-border-bright text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer shrink-0 disabled:opacity-75 disabled:cursor-not-allowed ${TOPBAR_BTN_MOTION}`}
+          className={`min-h-11 min-w-11 md:min-h-8 md:min-w-8 flex items-center justify-center rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-ink-secondary hover:text-ink cursor-pointer shrink-0 disabled:cursor-not-allowed ${PRESS_FILL}`}
         >
           {syncing ? (
             <Spinner size="sm" data-icon="inline-start" />
           ) : (
-            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            <RefreshCw className="w-[18px] h-[18px] md:w-4 md:h-4" aria-hidden="true" />
           )}
         </button>
 
@@ -312,9 +297,12 @@ export function TopBar() {
           }}
           aria-label="Open Daemon Settings"
           title="Daemon Settings & API Keys"
-          className={`flex items-center gap-1.5 h-8 sm:h-7 px-2 sm:px-2.5 rounded-md bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright focus-visible:border-border-bright text-xs text-ink cursor-pointer shrink-0 ${TOPBAR_BTN_MOTION}`}
+          className={`min-h-11 min-w-11 md:min-h-8 md:min-w-0 px-2.5 flex items-center justify-center gap-1.5 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-ink cursor-pointer shrink-0 ${PRESS_FILL}`}
         >
-          <Settings className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />
+          <Settings
+            className="w-[18px] h-[18px] md:w-4 md:h-4 text-ink-secondary"
+            aria-hidden="true"
+          />
           <span className="hidden sm:inline">Settings</span>
         </button>
       </div>

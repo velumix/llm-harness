@@ -1,6 +1,5 @@
 import {
   AlertTriangle,
-  Inbox,
   RefreshCw,
   RotateCcw,
   Search,
@@ -12,8 +11,8 @@ import { useApp } from "../store";
 import { formatDuration, shortTime, type Run, type StatusFilter } from "../types";
 import { Skeleton, Spinner } from "./ui/motion";
 
-const SIDEBAR_BTN_MOTION =
-  "transition-[background-color,border-color,color,opacity,transform,scale] duration-150 active:duration-100 ease-standard enabled:motion-safe:active:scale-[0.97] motion-reduce:transition-none";
+const PRESS_FILL =
+  "transition-colors duration-[var(--motion-duration-instant)] ease-snappy motion-reduce:transition-none";
 
 const FILTERS: { id: StatusFilter; label: string }[] = [
   { id: "all", label: "All" },
@@ -26,32 +25,26 @@ function isActiveStatus(status: Run["status"]): boolean {
   return status === "running" || status === "queued";
 }
 
-function getStatusBadgeMeta(status: Run["status"]): {
-  badgeCls: string;
-  dotCls: string;
+function getRunStateMeta(status: Run["status"]): {
+  symbol: string;
+  inkCls: string;
 } {
   if (status === "done") {
-    return {
-      badgeCls: "text-success bg-success/10 border-success/30",
-      dotCls: "bg-success",
-    };
+    return { symbol: "✓", inkCls: "text-success" };
   }
-  if (status === "running" || status === "queued") {
-    return {
-      badgeCls: "text-warning bg-warning/10 border-warning/35",
-      dotCls: "bg-warning motion-safe:animate-status-pulse",
-    };
+  if (status === "running" || status === "streaming") {
+    return { symbol: "▶", inkCls: "text-ink" };
+  }
+  if (status === "queued" || status === "connecting") {
+    return { symbol: "□", inkCls: "text-ink-secondary" };
   }
   if (status === "cancelled") {
-    return {
-      badgeCls: "text-ink-secondary bg-surface-raised border-border",
-      dotCls: "bg-ink-muted",
-    };
+    return { symbol: "/", inkCls: "text-ink-secondary" };
   }
-  return {
-    badgeCls: "text-error bg-error/10 border-error/35",
-    dotCls: "bg-error",
-  };
+  if (status === "failed") {
+    return { symbol: "×", inkCls: "text-error" };
+  }
+  return { symbol: "·", inkCls: "text-ink-secondary" };
 }
 
 export function JobSidebar() {
@@ -124,16 +117,16 @@ export function JobSidebar() {
       const history = filteredRuns.filter((r) => !isActiveStatus(r.status));
       if (inProgress.length > 0 && history.length > 0) {
         return [
-          { id: "in-progress", label: "In Progress", items: inProgress },
+          { id: "in-progress", label: "Active", items: inProgress },
           { id: "history", label: "History", items: history },
         ];
       }
     }
     const labelMap: Record<StatusFilter, string> = {
-      all: "Recent Runs",
-      active: "In Progress",
-      done: "Completed",
-      failed: "Failed & Cancelled",
+      all: "Recent runs",
+      active: "Active",
+      done: "Done",
+      failed: "Failed",
     };
     return [{ id: statusFilter, label: labelMap[statusFilter], items: filteredRuns }];
   }, [filteredRuns, statusFilter]);
@@ -154,6 +147,19 @@ export function JobSidebar() {
     runs.length === 0 &&
     Boolean(healthErr);
 
+  const summaryText =
+    filterCounts.failed > 0
+      ? `${filterCounts.failed} failed`
+      : filterCounts.active > 0
+        ? `${filterCounts.active} active`
+        : `${filteredRuns.length}`;
+  const summaryTone =
+    filterCounts.failed > 0
+      ? "text-error"
+      : filterCounts.active > 0
+        ? "text-ink"
+        : "text-ink-muted";
+
   const handleRefresh = async () => {
     if (refreshing) return;
     setRefreshing(true);
@@ -171,6 +177,15 @@ export function JobSidebar() {
     }
   };
 
+  const handleLoadRun = (run: Run) => {
+    setComposerProvider(
+      run.mode === "shell" ? "shell" : run.provider || "echo",
+    );
+    setComposerModel(run.model || "");
+    setComposerPrompt(run.prompt);
+    notify("Loaded prompt into Scratchpad");
+  };
+
   const handleDeleteRun = async (runId: string) => {
     if (deletingId === runId) return;
     setDeletingId(runId);
@@ -184,14 +199,14 @@ export function JobSidebar() {
   return (
     <aside
       aria-label="Job Queue Sidebar"
-      className="w-[264px] max-w-full h-full shrink-0 bg-sunken border-r border-border flex flex-col min-h-0"
+      className="w-full md:w-72 max-w-full h-full shrink-0 bg-canvas md:border-r md:border-border flex flex-col min-h-0"
     >
-      {/* Header */}
-      <div className="h-9 shrink-0 px-3 border-b border-border flex items-center justify-between gap-2 text-[11px] font-medium text-ink-secondary select-none">
-        <span className="label-display truncate">Job Queue · SQLite</span>
+      {/* Queue Header */}
+      <div className="min-h-12 shrink-0 px-3 bg-surface border-b border-border flex items-center justify-between gap-2 select-none">
+        <h2 className="text-section text-ink truncate">Runs</h2>
         <div className="flex items-center gap-1 shrink-0">
-          <span className="px-1.5 py-0.5 rounded-sm bg-surface-raised border border-border-subtle font-mono text-[10px] leading-none text-ink-secondary tabular-nums">
-            {filteredRuns.length}
+          <span className={`font-mono text-meta font-semibold tabular-nums pr-1 ${summaryTone}`}>
+            {summaryText}
           </span>
           <button
             type="button"
@@ -200,30 +215,30 @@ export function JobSidebar() {
             aria-busy={refreshing || undefined}
             aria-label="Refresh runs"
             title="Refresh run queue"
-            className={`p-1 rounded-sm text-ink-secondary hover:text-ink hover:bg-surface-hover focus-visible:text-ink focus-visible:bg-surface-hover active:bg-surface-active cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed ${SIDEBAR_BTN_MOTION}`}
+            className={`min-h-11 min-w-11 md:min-h-8 md:min-w-8 flex items-center justify-center rounded-sm text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active cursor-pointer disabled:cursor-not-allowed ${PRESS_FILL}`}
           >
             {refreshing ? (
               <Spinner size="sm" data-icon="inline-start" />
             ) : (
-              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+              <RefreshCw className="w-[18px] h-[18px] md:w-4 md:h-4" aria-hidden="true" />
             )}
           </button>
           <button
             type="button"
             onClick={() => setSidebarOpen(false)}
             aria-label="Close job queue sidebar"
-            className={`md:hidden p-1 rounded-sm text-ink-secondary hover:text-ink hover:bg-surface-hover focus-visible:text-ink focus-visible:bg-surface-hover active:bg-surface-active cursor-pointer ${SIDEBAR_BTN_MOTION}`}
+            className={`md:hidden min-h-11 min-w-11 flex items-center justify-center rounded-sm text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active cursor-pointer ${PRESS_FILL}`}
           >
-            <X className="w-3.5 h-3.5" aria-hidden="true" />
+            <X className="w-[18px] h-[18px]" aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      {/* Search + Status Filter Pills */}
-      <div className="p-2 border-b border-border space-y-2 shrink-0">
+      {/* Search + Plain Underlined Status Filters */}
+      <div className="px-3 pt-2 bg-surface border-b border-border space-y-2 shrink-0">
         <div className="relative">
           <Search
-            className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none"
+            className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none"
             aria-hidden="true"
           />
           <input
@@ -232,8 +247,8 @@ export function JobSidebar() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter runs, prompts, models..."
-            className={`w-full h-8 bg-canvas border border-border hover:border-border-bright focus:border-accent focus:outline-none rounded-md pl-8 text-xs text-ink placeholder:text-ink-muted transition-[background-color,border-color,color] duration-150 ease-standard motion-reduce:transition-none ${
-              searchQuery ? "pr-7" : "pr-2.5"
+            className={`w-full min-h-11 md:min-h-9 bg-canvas border border-input hover:border-ink-secondary rounded-sm pl-8 text-entry md:text-action font-normal text-ink placeholder:text-ink-muted ${PRESS_FILL} ${
+              searchQuery ? "pr-11 md:pr-8" : "pr-3"
             }`}
           />
           {searchQuery && (
@@ -241,16 +256,17 @@ export function JobSidebar() {
               type="button"
               onClick={() => setSearchQuery("")}
               aria-label="Clear search"
-              className={`absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded-sm text-ink-muted hover:text-ink hover:bg-surface-hover focus-visible:text-ink focus-visible:bg-surface-hover active:bg-surface-active cursor-pointer ${SIDEBAR_BTN_MOTION}`}
+              className={`absolute right-0 top-1/2 -translate-y-1/2 min-h-11 min-w-11 md:min-h-8 md:min-w-8 flex items-center justify-center rounded-sm text-ink-muted hover:text-ink hover:bg-surface-hover active:bg-surface-active cursor-pointer ${PRESS_FILL}`}
             >
-              <X className="w-3 h-3" aria-hidden="true" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           )}
         </div>
+
         <div
           role="group"
           aria-label="Filter runs by status"
-          className="flex items-center gap-1 flex-wrap"
+          className="flex items-stretch gap-1 -mx-3 px-3 overflow-x-auto"
         >
           {FILTERS.map((f) => {
             const active = statusFilter === f.id;
@@ -262,17 +278,17 @@ export function JobSidebar() {
                 aria-label={f.label}
                 aria-pressed={active}
                 onClick={() => setStatusFilter(f.id)}
-                className={`inline-flex items-center gap-1 h-6 px-2 rounded-sm text-[11px] font-medium border cursor-pointer ${SIDEBAR_BTN_MOTION} ${
+                className={`inline-flex items-center gap-1 min-h-11 md:min-h-9 px-2 rounded-none border-b-2 text-action shrink-0 cursor-pointer ${PRESS_FILL} ${
                   active
-                    ? "bg-surface-active text-ink border-border-bright"
-                    : "text-ink-secondary hover:text-ink hover:bg-surface-hover focus-visible:text-ink focus-visible:bg-surface-hover border-transparent"
+                    ? "border-b-accent text-ink"
+                    : "border-b-transparent text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active"
                 }`}
               >
                 <span>{f.label}</span>
                 {count > 0 && (
                   <span
                     aria-hidden="true"
-                    className={`font-mono text-[10px] tabular-nums ${
+                    className={`font-mono text-meta tabular-nums ${
                       active ? "text-ink-secondary" : "text-ink-muted"
                     }`}
                   >
@@ -285,45 +301,47 @@ export function JobSidebar() {
         </div>
       </div>
 
-      {/* Run Rows */}
-      <div className="flex-1 overflow-y-auto p-1.5 space-y-2.5">
+      {/* Run Register */}
+      <div className="flex-1 min-h-0 overflow-y-auto">
         {showSkeletons ? (
           <div
             role="status"
             aria-busy="true"
             aria-label="Loading runs"
-            className="space-y-1.5 p-1"
           >
-            <span className="sr-only">Loading runs</span>
+            <p className="px-3 py-2 border-b border-border font-mono text-meta text-ink-secondary">
+              Loading runs
+            </p>
             {[0, 1, 2].map((idx) => (
               <div
                 key={idx}
-                className="px-2.5 py-2 rounded-md border border-border-subtle/60 bg-surface/50 space-y-2"
+                className="min-h-[60px] px-3 py-2.5 border-b border-border border-l-[3px] border-l-transparent grid grid-cols-[8ch_minmax(0,1fr)] gap-x-2 gap-y-2 items-center"
               >
-                <div className="flex items-center gap-1.5">
-                  <Skeleton variant="text" className="h-4 w-14" />
-                  <Skeleton variant="text" className="h-4 w-12 rounded-full" />
+                <Skeleton variant="text" className="h-3.5 w-16 rounded-none border-0" />
+                <div className="flex items-center justify-between gap-2">
+                  <Skeleton variant="text" className="h-3.5 w-16 rounded-none border-0" />
+                  <Skeleton variant="text" className="h-3.5 w-14 rounded-none border-0" />
                 </div>
-                <Skeleton variant="text" lines={2} />
-                <Skeleton variant="text" className="h-2.5 w-24" />
+                <Skeleton
+                  variant="text"
+                  className="col-start-2 h-4 w-4/5 rounded-none border-0"
+                />
               </div>
             ))}
           </div>
         ) : showLoadError ? (
           <div
             role="alert"
-            className="ui-enter-notice m-1 p-3 rounded-md bg-error/10 border border-error/35 space-y-2"
+            className="ui-enter-notice bg-surface border-b border-border border-l-[3px] border-l-error px-3 py-3 space-y-2"
           >
-            <div className="flex items-start gap-2 text-error">
+            <div className="flex items-start gap-2">
               <AlertTriangle
-                className="w-3.5 h-3.5 mt-0.5 shrink-0"
+                className="w-4 h-4 mt-0.5 text-error shrink-0"
                 aria-hidden="true"
               />
-              <div className="min-w-0 space-y-0.5">
-                <p className="text-xs font-medium text-ink">
-                  Could not load run queue
-                </p>
-                <p className="text-[11px] font-mono text-error/90 break-words leading-snug">
+              <div className="min-w-0 space-y-1">
+                <p className="text-action text-ink">Could not load runs</p>
+                <p className="font-mono text-meta text-error break-words">
                   {healthErr}
                 </p>
               </div>
@@ -333,28 +351,25 @@ export function JobSidebar() {
               onClick={() => void handleRefresh()}
               disabled={refreshing}
               aria-busy={refreshing || undefined}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright focus-visible:border-border-bright text-ink cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed ${SIDEBAR_BTN_MOTION}`}
+              className={`inline-flex items-center gap-1.5 min-h-11 md:min-h-8 px-3 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-ink cursor-pointer disabled:cursor-not-allowed ${PRESS_FILL}`}
             >
               {refreshing ? (
                 <Spinner size="xs" data-icon="inline-start" />
               ) : (
-                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               )}
               <span>Retry</span>
             </button>
           </div>
         ) : filteredRuns.length === 0 ? (
-          <div className="py-10 px-4 flex flex-col items-center justify-center text-center gap-2">
-            <div className="w-8 h-8 rounded-md bg-surface border border-border flex items-center justify-center text-ink-muted">
-              <Inbox className="w-4 h-4" aria-hidden="true" />
-            </div>
-            <p className="text-xs font-medium text-ink">
+          <div className="px-3 py-4 border-b border-border text-left space-y-2">
+            <p className="text-action text-ink">
               {hasFiltersActive ? "No matching runs" : "No runs recorded yet"}
             </p>
-            <p className="text-[11px] text-ink-muted leading-relaxed">
+            <p className="text-meta font-sans text-ink-secondary">
               {hasFiltersActive
-                ? "Try clearing the search query or switching status filter."
-                : "Launch a prompt from the Scratchpad or a command in the Terminal."}
+                ? "Clear the search query or switch the status filter."
+                : "Submit a prompt in Pad or a shell command in Logs."}
             </p>
             {hasFiltersActive && (
               <button
@@ -363,7 +378,7 @@ export function JobSidebar() {
                   setStatusFilter("all");
                   if (searchQuery) setSearchQuery("");
                 }}
-                className={`mt-1 px-2.5 py-1 rounded-md text-[11px] font-mono bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright focus-visible:border-border-bright text-ink cursor-pointer ${SIDEBAR_BTN_MOTION}`}
+                className={`inline-flex items-center min-h-11 md:min-h-8 px-3 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-ink cursor-pointer ${PRESS_FILL}`}
               >
                 Reset filters
               </button>
@@ -371,127 +386,149 @@ export function JobSidebar() {
           </div>
         ) : (
           groupedSections.map((section) => (
-            <section
-              key={section.id}
-              aria-label={section.label}
-              className="space-y-1"
-            >
-              <div className="px-2 pt-1 pb-0.5 flex items-center justify-between gap-2 select-none">
-                <span className="label-display text-[10px] text-ink-muted">
+            <section key={section.id} aria-label={section.label}>
+              <div className="px-3 py-1.5 bg-surface border-b border-border flex items-center justify-between gap-2 select-none">
+                <span className="font-mono text-meta font-semibold text-ink-secondary">
                   {section.label}
                 </span>
-                <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+                <span className="font-mono text-meta text-ink-muted tabular-nums">
                   {section.items.length}
                 </span>
               </div>
 
-              <ul className="space-y-0.5">
+              <ul>
                 {section.items.map((run) => {
                   const isSelected = selectedRunId === run.id;
                   const isDeleting = deletingId === run.id;
-                  const { badgeCls, dotCls } = getStatusBadgeMeta(run.status);
+                  const stateMeta = getRunStateMeta(run.status);
                   const providerLabel = run.provider || run.mode;
                   const dur = formatDuration(run.duration_ms);
-                  const timeLabel = dur
-                    ? `${shortTime(run.created_at)} · ${dur}`
-                    : shortTime(run.created_at);
+                  const showDetailLine =
+                    isSelected &&
+                    (Boolean(dur) ||
+                      Boolean(run.model && run.model !== providerLabel));
 
                   return (
                     <li
                       key={run.id}
-                      className="ui-enter-fade group relative rounded-md"
+                      className="ui-enter-fade group relative border-b border-border"
                     >
                       <button
                         type="button"
                         aria-current={isSelected ? "true" : undefined}
                         aria-label={`Select run ${providerLabel}: ${run.prompt}`}
                         onClick={() => handleSelectRun(run.id)}
-                        className={`w-full text-left px-2.5 py-2 rounded-md border-l-2 cursor-pointer transition-[background-color,border-color,color,opacity,transform,scale] duration-150 active:duration-100 ease-standard enabled:motion-safe:active:scale-[0.99] motion-reduce:transition-none space-y-1 ${
+                        className={`w-full min-h-[60px] text-left px-3 py-2.5 border-l-[3px] rounded-none cursor-pointer grid grid-cols-[8ch_minmax(0,1fr)] gap-x-2 gap-y-1 items-baseline ${PRESS_FILL} ${
                           isSelected
                             ? "border-l-accent bg-surface-active text-ink"
-                            : "border-l-transparent text-ink-secondary hover:bg-surface-hover hover:text-ink focus-visible:bg-surface-hover focus-visible:text-ink active:bg-surface-active"
+                            : "border-l-transparent bg-canvas text-ink-secondary hover:bg-surface-hover hover:text-ink active:bg-surface-active"
                         }`}
                       >
-                        <div className="flex items-center gap-1.5 pr-12 min-w-0">
-                          <span
-                            className={`px-1.5 py-0.5 rounded-sm text-[10px] font-mono font-medium border truncate max-w-[92px] shrink-0 ${
-                              isSelected
-                                ? "bg-surface-raised text-ink border-border"
-                                : "bg-surface text-ink-secondary border-border-subtle"
-                            }`}
-                          >
+                        <span
+                          title={run.created_at || undefined}
+                          className="font-mono text-meta text-ink-muted tabular-nums"
+                        >
+                          {shortTime(run.created_at)}
+                        </span>
+
+                        <span className="flex items-baseline justify-between gap-2 min-w-0">
+                          <span className="font-mono text-meta text-ink truncate">
                             {providerLabel}
                           </span>
                           <span
-                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono leading-none border shrink-0 ${badgeCls}`}
+                            className={`font-mono text-meta font-semibold shrink-0 inline-flex items-center gap-1 ${stateMeta.inkCls}`}
                           >
-                            <span
-                              aria-hidden="true"
-                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotCls}`}
-                            />
+                            <span aria-hidden="true">{stateMeta.symbol}</span>
                             <span>{run.status}</span>
                           </span>
-                        </div>
+                        </span>
 
-                        <p
-                          className={`text-xs leading-snug line-clamp-2 break-words font-mono transition-colors duration-150 ease-standard motion-reduce:transition-none ${
+                        <span
+                          className={`col-start-2 text-action font-normal leading-snug line-clamp-2 break-words ${
                             isSelected
                               ? "text-ink"
-                              : "text-ink-secondary group-hover:text-ink group-focus-within:text-ink"
+                              : "text-ink-secondary group-hover:text-ink"
                           }`}
                         >
                           {run.prompt}
-                        </p>
+                        </span>
 
-                        <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-ink-muted tabular-nums">
-                          <span className="truncate">{timeLabel}</span>
-                          {run.model && run.model !== providerLabel && (
-                            <span className="truncate max-w-[100px] text-ink-muted/80">
-                              {run.model}
-                            </span>
-                          )}
-                        </div>
+                        {showDetailLine && (
+                          <span className="col-start-2 flex items-center gap-2 font-mono text-meta text-ink-muted tabular-nums min-w-0">
+                            {run.model && run.model !== providerLabel && (
+                              <span className="truncate">{run.model}</span>
+                            )}
+                            {dur && <span className="shrink-0">{dur}</span>}
+                          </span>
+                        )}
                       </button>
 
-                      <div className="absolute top-1.5 right-1.5 flex items-center gap-0.5">
-                        <button
-                          type="button"
-                          aria-label="Load run into composer"
-                          title="Load into composer"
-                          onClick={() => {
-                            setComposerProvider(
-                              run.mode === "shell"
-                                ? "shell"
-                                : run.provider || "echo",
-                            );
-                            setComposerModel(run.model || "");
-                            setComposerPrompt(run.prompt);
-                            notify("Loaded prompt into Scratchpad");
-                          }}
-                          className={`opacity-75 md:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 p-1 rounded-sm text-ink-muted hover:text-ink hover:bg-surface-raised focus-visible:text-ink focus-visible:bg-surface-raised active:bg-surface-active cursor-pointer ${SIDEBAR_BTN_MOTION}`}
-                        >
-                          <RefreshCw className="w-3 h-3" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="Delete run"
-                          title="Delete run"
-                          disabled={isDeleting}
-                          aria-busy={isDeleting || undefined}
-                          onClick={() => void handleDeleteRun(run.id)}
-                          className={`p-1 rounded-sm cursor-pointer disabled:cursor-not-allowed ${SIDEBAR_BTN_MOTION} ${
+                      {/* Actions outside selection button: dedicated touch row when selected, desktop hover/focus bar otherwise */}
+                      {isSelected ? (
+                        <div className="border-l-[3px] border-l-accent bg-surface-active border-t border-border pl-[calc(0.75rem+8ch+0.5rem)] pr-3 py-1.5 flex items-center gap-2">
+                          <button
+                            type="button"
+                            aria-label="Load run into composer"
+                            title="Load into composer"
+                            onClick={() => handleLoadRun(run)}
+                            className={`inline-flex items-center gap-1.5 min-h-11 md:min-h-8 px-2.5 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-ink cursor-pointer ${PRESS_FILL}`}
+                          >
+                            <RefreshCw className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />
+                            <span>Load</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Delete run"
+                            title="Delete run"
+                            disabled={isDeleting}
+                            aria-busy={isDeleting || undefined}
+                            onClick={() => void handleDeleteRun(run.id)}
+                            className={`inline-flex items-center gap-1.5 min-h-11 md:min-h-8 px-2.5 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-error cursor-pointer disabled:cursor-not-allowed ${PRESS_FILL}`}
+                          >
+                            {isDeleting ? (
+                              <Spinner size="xs" data-icon="inline-start" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
+                            <span>Delete</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div
+                          className={`max-md:hidden absolute bottom-1.5 right-2 flex items-center gap-1 bg-surface border border-border-bright px-1 py-0.5 ${
                             isDeleting
-                              ? "opacity-100 text-error bg-error/10"
-                              : "opacity-75 md:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 text-ink-muted hover:text-error hover:bg-error/10 focus-visible:text-error focus-visible:bg-error/10"
+                              ? "opacity-100"
+                              : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100"
                           }`}
                         >
-                          {isDeleting ? (
-                            <Spinner size="xs" />
-                          ) : (
-                            <Trash2 className="w-3 h-3" aria-hidden="true" />
-                          )}
-                        </button>
-                      </div>
+                          <button
+                            type="button"
+                            aria-label="Load run into composer"
+                            title="Load into composer"
+                            onClick={() => handleLoadRun(run)}
+                            className={`h-7 px-2 inline-flex items-center gap-1 rounded-sm text-meta font-mono text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active cursor-pointer ${PRESS_FILL}`}
+                          >
+                            <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                            <span>Load</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Delete run"
+                            title="Delete run"
+                            disabled={isDeleting}
+                            aria-busy={isDeleting || undefined}
+                            onClick={() => void handleDeleteRun(run.id)}
+                            className={`h-7 px-2 inline-flex items-center gap-1 rounded-sm text-meta font-mono text-error hover:bg-surface-hover active:bg-surface-active cursor-pointer disabled:cursor-not-allowed ${PRESS_FILL}`}
+                          >
+                            {isDeleting ? (
+                              <Spinner size="xs" />
+                            ) : (
+                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                            )}
+                            <span>Delete</span>
+                          </button>
+                        </div>
+                      )}
                     </li>
                   );
                 })}

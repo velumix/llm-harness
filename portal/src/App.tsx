@@ -1,4 +1,4 @@
-import { AlertTriangle, RotateCcw, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, RotateCcw, X } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityRail } from "./components/ActivityRail";
 import { JobSidebar } from "./components/JobSidebar";
@@ -29,6 +29,10 @@ const TelemetryPane = lazy(() =>
 const DEFAULT_TERMINAL_PX = 270;
 const MOBILE_TERMINAL_PX = 180;
 const MIN_TERMINAL_PX = 140;
+const SPLIT_STEP_PX = 48;
+
+const PRESS_FILL =
+  "transition-colors duration-[var(--motion-duration-instant)] ease-snappy motion-reduce:transition-none";
 
 function getDefaultTerminalHeight(): number {
   if (typeof window !== "undefined" && window.innerWidth < 768) {
@@ -66,15 +70,16 @@ function PaneLoadingFallback() {
       role="status"
       aria-busy="true"
       aria-label="Loading workspace view"
-      className="flex-1 min-h-0 p-4 space-y-3 bg-canvas"
+      className="flex-1 min-h-0 p-3 md:p-4 space-y-4 bg-canvas"
     >
       <span className="sr-only">Loading workspace view</span>
-      <Skeleton variant="text" className="w-48 h-5" />
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <Skeleton variant="block" className="h-28" />
-        <Skeleton variant="block" className="h-28" />
+      <p className="font-mono text-meta text-ink-secondary">Loading view</p>
+      <Skeleton variant="text" className="w-48 h-5 rounded-none border-0" />
+      <div className="space-y-3 border-t border-border pt-3">
+        <Skeleton variant="block" className="h-12 rounded-none border-0" />
+        <Skeleton variant="block" className="h-12 rounded-none border-0" />
+        <Skeleton variant="block" className="h-24 rounded-none border-0" />
       </div>
-      <Skeleton variant="block" className="h-44" />
     </div>
   );
 }
@@ -183,31 +188,38 @@ export function App() {
   const isErrorToast = Boolean(toast && /(?:^|\s)failed:/i.test(toast));
 
   return (
-    <div className="h-dvh w-screen overflow-hidden flex flex-col bg-canvas text-ink relative">
+    <div className="h-dvh w-full overflow-hidden flex flex-col bg-canvas text-ink relative">
       <TopBar />
 
       {visibleNotice && (
         <div
           key={visibleNotice.key}
           role="alert"
-          className={`ui-enter-fade-rise shrink-0 px-3 py-1.5 border-b text-xs font-mono flex items-center justify-between gap-2.5 ${
+          className={`ui-enter-fade-rise shrink-0 px-3 md:px-4 py-1.5 bg-surface border-b border-border border-l-[3px] flex items-center justify-between gap-2 font-mono text-meta ${
             visibleNotice.severity === "error"
-              ? "border-error/40 bg-error/10 text-error"
-              : "border-warning/40 bg-warning/10 text-warning"
+              ? "border-l-error"
+              : "border-l-warning"
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate tabular-nums">{visibleNotice.message}</span>
+            <AlertTriangle
+              className={`w-4 h-4 shrink-0 ${
+                visibleNotice.severity === "error" ? "text-error" : "text-warning"
+              }`}
+              aria-hidden="true"
+            />
+            <span className="text-ink truncate tabular-nums">
+              {visibleNotice.message}
+            </span>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {visibleNotice.canRetry && (
               <button
                 type="button"
                 onClick={() => syncAll()}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border border-current/35 bg-surface-raised/60 hover:bg-surface-hover focus-visible:bg-surface-hover active:bg-surface-active text-[11px] font-medium cursor-pointer transition-[background-color,border-color,color,opacity,transform,scale] duration-150 active:duration-100 ease-standard enabled:motion-safe:active:scale-[0.97] motion-reduce:transition-none"
+                className={`inline-flex items-center gap-1 min-h-11 md:min-h-7 px-2.5 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-ink cursor-pointer ${PRESS_FILL}`}
               >
-                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Retry</span>
               </button>
             )}
@@ -215,102 +227,146 @@ export function App() {
               type="button"
               onClick={() => setDismissedNoticeKey(visibleNotice.key)}
               aria-label="Dismiss notice"
-              className="p-0.5 rounded-sm hover:bg-surface-hover/60 focus-visible:bg-surface-hover/60 active:bg-surface-active cursor-pointer transition-[background-color,color,opacity,transform,scale] duration-150 active:duration-100 ease-standard enabled:motion-safe:active:scale-[0.97] motion-reduce:transition-none"
+              className={`min-h-11 min-w-11 md:min-h-7 md:min-w-7 flex items-center justify-center rounded-sm text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active cursor-pointer ${PRESS_FILL}`}
             >
-              <X className="w-3.5 h-3.5" aria-hidden="true" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </div>
       )}
 
-      <div className="flex-1 min-h-0 flex relative overflow-hidden">
+      {/* Below 48rem: vertical stack with bottom navigation; 48rem+: 56px left rail + work area */}
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
         <ActivityRail />
 
-        {/* Mobile backdrop when JobSidebar overlay is open */}
-        {sidebarOpen && (
+        <div className="flex-1 min-w-0 min-h-0 flex relative overflow-hidden">
+          {/* Backdrop when Runs queue overlays the work area (<50rem so docked work area stays >=28rem) */}
+          {sidebarOpen && (
+            <div
+              aria-hidden="true"
+              onClick={() => setSidebarOpen(false)}
+              className="min-[50rem]:hidden ui-enter-backdrop absolute inset-0 z-30 bg-canvas/72"
+            />
+          )}
+
+          {/* Responsive Runs sheet: full-width overlay on <48rem, 18rem overlay on 48-50rem, docked 18rem on >=50rem */}
           <div
-            aria-hidden="true"
-            onClick={() => setSidebarOpen(false)}
-            className="md:hidden ui-enter-backdrop absolute inset-0 z-30 bg-canvas/80 backdrop-blur-[1px]"
-          />
-        )}
+            className={
+              sidebarOpen
+                ? "max-[50rem]:motion-safe:animate-drawer-left-in max-[50rem]:motion-reduce:animate-fade-in absolute min-[50rem]:static inset-0 md:inset-y-0 md:right-auto z-40 min-[50rem]:z-auto flex min-h-0 w-full md:w-72 bg-canvas"
+                : "hidden"
+            }
+          >
+            <JobSidebar />
+          </div>
 
-        {/* Responsive JobSidebar wrapper: overlay drawer on <md, inline panel on md+ */}
-        <div
-          className={
-            sidebarOpen
-              ? "max-md:ui-enter-drawer-left absolute md:static inset-y-0 left-11 sm:left-12 md:left-auto z-40 md:z-auto flex min-h-0 max-w-[calc(100vw-2.75rem)] sm:max-w-[calc(100vw-3rem)] md:max-w-none bg-sunken shadow-lg md:shadow-none"
-              : "hidden"
-          }
-        >
-          <JobSidebar />
+          <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-canvas">
+            {view === "mission_control" && (
+              <div className="flex-1 min-h-0 flex flex-col overflow-y-auto md:overflow-hidden">
+                <div className="flex-1 min-h-[200px] md:min-h-0 flex flex-col overflow-hidden">
+                  <ScratchpadPane />
+                </div>
+
+                <div className="shrink-0 flex items-center bg-surface border-y border-border">
+                  <div
+                    role="separator"
+                    aria-orientation="horizontal"
+                    aria-label="Resize scratchpad and terminal panes"
+                    aria-valuenow={terminalHeight}
+                    aria-valuemin={MIN_TERMINAL_PX}
+                    aria-valuemax={maxTerminalPx}
+                    tabIndex={0}
+                    onPointerDown={handleSplitPointerDown}
+                    onDoubleClick={() => setTerminalHeight(getDefaultTerminalHeight())}
+                    onKeyDown={(ev) => {
+                      if (ev.key === "ArrowUp") {
+                        ev.preventDefault();
+                        setTerminalHeight((h) => clampTerminalHeight(h + 24));
+                      } else if (ev.key === "ArrowDown") {
+                        ev.preventDefault();
+                        setTerminalHeight((h) => clampTerminalHeight(h - 24));
+                      }
+                    }}
+                    title="Drag to resize · Double-click to reset"
+                    className={`group relative flex-1 h-8 md:h-4 cursor-row-resize touch-none flex items-center justify-center select-none ${PRESS_FILL} ${
+                      draggingSplit
+                        ? "bg-surface-active"
+                        : "bg-surface hover:bg-surface-hover active:bg-surface-active"
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`w-10 h-0.5 ${
+                        draggingSplit
+                          ? "bg-accent"
+                          : "bg-border-bright group-hover:bg-ink-secondary group-active:bg-accent"
+                      }`}
+                    />
+                  </div>
+
+                  {/* Tap controls to adjust split height without dragging */}
+                  <div
+                    role="group"
+                    aria-label="Adjust split height"
+                    className="flex items-center border-l border-border shrink-0"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTerminalHeight((h) => clampTerminalHeight(h + SPLIT_STEP_PX))
+                      }
+                      aria-label="Increase terminal height"
+                      title="Expand terminal"
+                      className={`h-8 w-9 md:h-5 md:w-7 flex items-center justify-center rounded-none text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active cursor-pointer ${PRESS_FILL}`}
+                    >
+                      <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTerminalHeight((h) => clampTerminalHeight(h - SPLIT_STEP_PX))
+                      }
+                      aria-label="Decrease terminal height"
+                      title="Expand scratchpad"
+                      className={`h-8 w-9 md:h-5 md:w-7 flex items-center justify-center rounded-none border-l border-border text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active cursor-pointer ${PRESS_FILL}`}
+                    >
+                      <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTerminalHeight(getDefaultTerminalHeight())}
+                      aria-label="Reset split height"
+                      title="Reset split"
+                      className={`h-8 w-9 md:h-5 md:w-7 flex items-center justify-center rounded-none border-l border-border text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active cursor-pointer ${PRESS_FILL}`}
+                    >
+                      <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  style={{ height: `${terminalHeight}px` }}
+                  className="shrink-0 min-h-[140px] max-h-[70dvh] flex flex-col overflow-hidden"
+                >
+                  <TerminalPane />
+                </div>
+              </div>
+            )}
+
+            {view === "scratchpad_only" && <ScratchpadPane />}
+            {view === "terminal_only" && <TerminalPane />}
+            {view === "plugins" && (
+              <Suspense fallback={<PaneLoadingFallback />}>
+                <PluginsPane />
+              </Suspense>
+            )}
+            {view === "telemetry" && (
+              <Suspense fallback={<PaneLoadingFallback />}>
+                <TelemetryPane />
+              </Suspense>
+            )}
+          </main>
         </div>
-
-        <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-canvas">
-          {view === "mission_control" && (
-            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                <ScratchpadPane />
-              </div>
-
-              <div
-                role="separator"
-                aria-orientation="horizontal"
-                aria-label="Resize scratchpad and terminal panes"
-                aria-valuenow={terminalHeight}
-                aria-valuemin={MIN_TERMINAL_PX}
-                aria-valuemax={maxTerminalPx}
-                tabIndex={0}
-                onPointerDown={handleSplitPointerDown}
-                onDoubleClick={() => setTerminalHeight(getDefaultTerminalHeight())}
-                onKeyDown={(ev) => {
-                  if (ev.key === "ArrowUp") {
-                    ev.preventDefault();
-                    setTerminalHeight((h) => clampTerminalHeight(h + 24));
-                  } else if (ev.key === "ArrowDown") {
-                    ev.preventDefault();
-                    setTerminalHeight((h) => clampTerminalHeight(h - 24));
-                  }
-                }}
-                title="Drag to resize · Double-click to reset"
-                className={`group relative h-2.5 shrink-0 border-y cursor-row-resize touch-none flex items-center justify-center transition-[background-color,border-color,opacity] duration-150 ease-standard motion-reduce:transition-none select-none before:content-[''] before:absolute before:-inset-y-2 before:inset-x-0 ${
-                  draggingSplit
-                    ? "bg-surface-active border-accent/60"
-                    : "border-border bg-sunken hover:bg-surface-hover hover:border-border-bright focus-visible:bg-surface-hover focus-visible:border-border-bright active:bg-surface-active active:border-accent/60"
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`w-10 h-0.5 rounded-full transition-[background-color,opacity,transform,scale] duration-150 active:duration-100 ease-standard motion-reduce:transition-none ${
-                    draggingSplit
-                      ? "bg-accent opacity-100 motion-safe:scale-x-150"
-                      : "bg-border-bright opacity-80 group-hover:bg-ink-secondary group-hover:opacity-100 motion-safe:group-hover:scale-x-125 group-focus-visible:bg-ink-secondary group-focus-visible:opacity-100 motion-safe:group-focus-visible:scale-x-125 group-active:bg-accent group-active:opacity-100 motion-safe:group-active:scale-x-150"
-                  }`}
-                />
-              </div>
-
-              <div
-                style={{ height: `${terminalHeight}px` }}
-                className="shrink-0 min-h-[140px] max-h-[70dvh] flex flex-col overflow-hidden"
-              >
-                <TerminalPane />
-              </div>
-            </div>
-          )}
-
-          {view === "scratchpad_only" && <ScratchpadPane />}
-          {view === "terminal_only" && <TerminalPane />}
-          {view === "plugins" && (
-            <Suspense fallback={<PaneLoadingFallback />}>
-              <PluginsPane />
-            </Suspense>
-          )}
-          {view === "telemetry" && (
-            <Suspense fallback={<PaneLoadingFallback />}>
-              <TelemetryPane />
-            </Suspense>
-          )}
-        </main>
       </div>
 
       <Suspense fallback={null}>
@@ -328,24 +384,18 @@ export function App() {
           key={toast}
           role="status"
           aria-live="polite"
-          className={`ui-enter-toast fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 right-4 sm:left-auto sm:right-4 z-50 max-w-md pl-3.5 pr-2 py-2 rounded-md bg-surface-raised border shadow-lg backdrop-blur-xs text-xs font-mono text-ink flex items-center gap-2.5 pointer-events-auto transition-[border-color,background-color] duration-150 ease-standard motion-reduce:transition-none ${
-            isErrorToast ? "border-error/45" : "border-border-bright"
+          className={`ui-enter-toast fixed bottom-[calc(3.75rem+env(safe-area-inset-bottom))] md:bottom-4 left-3 right-3 md:left-auto md:right-4 z-50 max-w-md pl-3 pr-2 py-2 rounded-none bg-surface border border-border-bright border-l-[3px] font-mono text-meta text-ink flex items-center gap-2 pointer-events-auto ${
+            isErrorToast ? "border-l-error" : "border-l-accent"
           }`}
         >
-          <span
-            aria-hidden="true"
-            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              isErrorToast ? "bg-error" : "bg-accent"
-            }`}
-          />
           <span className="flex-1 min-w-0 line-clamp-2 break-words">{toast}</span>
           <button
             type="button"
             onClick={() => setToastDismissed(true)}
             aria-label="Dismiss notification"
-            className="p-1 rounded-sm text-ink-muted hover:text-ink hover:bg-surface-hover focus-visible:text-ink focus-visible:bg-surface-hover active:bg-surface-active transition-[background-color,color,opacity,transform,scale] duration-150 active:duration-100 ease-standard enabled:motion-safe:active:scale-[0.97] motion-reduce:transition-none cursor-pointer shrink-0"
+            className={`min-h-11 min-w-11 md:min-h-7 md:min-w-7 flex items-center justify-center rounded-sm text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active cursor-pointer shrink-0 ${PRESS_FILL}`}
           >
-            <X className="w-3.5 h-3.5" aria-hidden="true" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       )}
