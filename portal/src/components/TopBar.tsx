@@ -1,5 +1,5 @@
-import { Command, PanelLeft, RefreshCw, Settings } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Command, Loader2, PanelLeft, RefreshCw, Settings } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useApp } from "../store";
 
 export function TopBar() {
@@ -11,6 +11,7 @@ export function TopBar() {
     sidebarOpen,
     setSidebarOpen,
     antigravityAuth,
+    authModalBusy,
     setView,
     setPaletteOpen,
     setSettingsOpen,
@@ -22,10 +23,20 @@ export function TopBar() {
   } = useApp();
 
   const [draftUrl, setDraftUrl] = useState(baseUrl);
+  const [syncing, setSyncing] = useState(false);
+  const syncTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setDraftUrl(baseUrl);
   }, [baseUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+      }
+    };
+  }, []);
 
   const connected = Boolean(health?.ok);
   const userLabel = health
@@ -35,15 +46,27 @@ export function TopBar() {
       : "connecting...";
 
   const memPct = Math.max(0, Math.min(100, stats.mem_used_pct || 0));
+  const memBarTone =
+    memPct >= 90 ? "bg-error" : memPct >= 75 ? "bg-warning" : "bg-primary";
+  const isUrlDirty = draftUrl.trim() !== baseUrl.trim();
+  const authPending = !antigravityAuth.signed_in && authModalBusy;
 
   const handleCommitUrl = () => {
+    setSyncing(true);
     syncAll(draftUrl);
     notify("Synced with Pixel 7 Pro");
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+    }
+    syncTimerRef.current = window.setTimeout(() => {
+      setSyncing(false);
+      syncTimerRef.current = null;
+    }, 350);
   };
 
   return (
     <header className="h-12 shrink-0 bg-canvas border-b border-border px-2.5 sm:px-3 flex items-center justify-between gap-2 sm:gap-3 select-none overflow-hidden">
-      {/* Left: Mobile Sidebar Toggle + Brand + Tailscale Connection Pill */}
+      {/* Left: Mobile Sidebar Toggle + Brand + Tailscale Connection Badge */}
       <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial">
         <button
           type="button"
@@ -51,9 +74,9 @@ export function TopBar() {
           aria-label={sidebarOpen ? "Close job queue sidebar" : "Open job queue sidebar"}
           aria-expanded={sidebarOpen}
           title="Toggle Job Queue Sidebar (Ctrl+B)"
-          className="md:hidden p-1.5 rounded-md bg-surface hover:bg-surface-hover border border-border hover:border-border-bright text-ink-secondary hover:text-ink cursor-pointer transition-colors shrink-0"
+          className="md:hidden h-8 w-8 flex items-center justify-center rounded-md bg-surface hover:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright text-ink-secondary hover:text-ink cursor-pointer transition-colors duration-150 motion-reduce:transition-none shrink-0"
         >
-          <PanelLeft className="w-4 h-4" />
+          <PanelLeft className="w-4 h-4" aria-hidden="true" />
         </button>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -65,24 +88,25 @@ export function TopBar() {
           </span>
         </div>
 
-        <div className="h-4 w-px bg-border hidden sm:block shrink-0" aria-hidden="true" />
+        <div className="h-4 w-px bg-border-subtle hidden sm:block shrink-0" aria-hidden="true" />
 
         <div
           role="status"
           aria-label={`Tailscale status: ${userLabel}`}
           title={healthErr ? `Tailscale unreachable: ${healthErr}` : userLabel}
-          className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-full border text-[11px] font-mono min-w-0 max-w-[135px] sm:max-w-[230px] lg:max-w-xs ${
+          className={`inline-flex items-center gap-1.5 h-6 px-2 sm:px-2.5 rounded-full border text-[11px] font-mono min-w-0 max-w-[135px] sm:max-w-[230px] lg:max-w-xs transition-colors duration-150 motion-reduce:transition-none ${
             connected
-              ? "border-border bg-surface text-ink"
+              ? "border-success/30 bg-surface-raised text-ink"
               : healthErr
                 ? "border-error/40 bg-error/10 text-error"
                 : "border-border bg-surface text-ink-secondary"
           }`}
         >
           <span
+            aria-hidden="true"
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
               connected
-                ? "bg-success"
+                ? "bg-success motion-safe:animate-pulse"
                 : healthErr
                   ? "bg-error"
                   : "bg-ink-muted"
@@ -98,39 +122,35 @@ export function TopBar() {
         onClick={() => setView("telemetry")}
         aria-label="Open Pixel 7 Pro Telemetry"
         title="Open Pixel 7 Pro Telemetry"
-        className="hidden xl:flex items-center gap-3 px-3 py-1 rounded-md bg-sunken border border-border hover:border-border-bright hover:bg-surface transition-colors text-[11px] font-mono text-ink-secondary cursor-pointer shrink-0 tabular-nums"
+        className="hidden xl:flex items-center gap-2.5 h-7 px-2.5 rounded-md bg-sunken border border-border hover:border-border-bright hover:bg-surface active:bg-surface-active transition-colors duration-150 motion-reduce:transition-none text-[11px] font-mono text-ink-secondary cursor-pointer shrink-0 tabular-nums"
       >
         <div className="flex items-center gap-1.5">
           <span>RAM</span>
-          <div className="w-14 h-1.5 bg-midground/10 rounded-full overflow-hidden">
+          <div className="w-14 h-1.5 bg-surface-hover rounded-full overflow-hidden">
             <div
-              className="h-full bg-midground transition-all duration-300"
+              className={`h-full ${memBarTone} transition-[width,background-color] duration-150 motion-reduce:transition-none`}
               style={{ width: `${memPct}%` }}
             />
           </div>
-          <span className="text-ink tabular-nums">{memPct.toFixed(0)}%</span>
+          <span className="w-8 text-right text-ink tabular-nums">
+            {memPct.toFixed(0)}%
+          </span>
         </div>
-        <span className="text-border-bright" aria-hidden="true">
-          |
-        </span>
+        <span className="h-3 w-px bg-border-subtle shrink-0" aria-hidden="true" />
         <span>
           Disk{" "}
           <strong className="text-ink font-medium tabular-nums">
             {stats.disk_summary || "--"}
           </strong>
         </span>
-        <span className="text-border-bright" aria-hidden="true">
-          |
-        </span>
+        <span className="h-3 w-px bg-border-subtle shrink-0" aria-hidden="true" />
         <span>
           Heap{" "}
           <strong className="text-ink font-medium tabular-nums">
             {(stats.go_heap_mb || 0).toFixed(1)}MB
           </strong>
         </span>
-        <span className="text-border-bright" aria-hidden="true">
-          |
-        </span>
+        <span className="h-3 w-px bg-border-subtle shrink-0" aria-hidden="true" />
         <span>
           Active{" "}
           <strong
@@ -147,23 +167,39 @@ export function TopBar() {
 
       {/* Right: Daemon URL + Google OAuth + Palette + Sync + Settings */}
       <div className="flex items-center gap-1.5 shrink-0">
-        <input
-          type="url"
-          aria-label="Daemon URL"
-          value={draftUrl}
-          onChange={(e) => setDraftUrl(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              handleCommitUrl();
-            }
-          }}
-          className="hidden md:block w-52 lg:w-72 bg-sunken border border-border hover:border-border-bright focus:border-accent focus:outline-none rounded-md px-2.5 py-1 text-[11px] font-mono text-ink placeholder:text-ink-muted transition-colors"
-          placeholder="https://harness-phone.<tailnet>.ts.net"
-        />
+        <div className="hidden md:flex relative items-center">
+          <input
+            type="url"
+            aria-label="Daemon URL"
+            value={draftUrl}
+            onChange={(e) => setDraftUrl(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleCommitUrl();
+              }
+            }}
+            className={`w-52 lg:w-72 h-7 bg-sunken border focus:border-accent focus:outline-none rounded-md pl-2.5 text-[11px] font-mono text-ink placeholder:text-ink-muted transition-colors duration-150 motion-reduce:transition-none ${
+              isUrlDirty
+                ? "pr-14 border-warning/60 hover:border-warning/80"
+                : "pr-2.5 border-border hover:border-border-bright"
+            }`}
+            placeholder="https://harness-phone.<tailnet>.ts.net"
+          />
+          {isUrlDirty && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute right-1.5 px-1 py-0.5 rounded-sm bg-surface-raised border border-warning/35 text-[9px] font-mono leading-none text-warning"
+            >
+              Enter ↵
+            </span>
+          )}
+        </div>
 
         <button
           type="button"
+          disabled={authPending}
+          aria-busy={authPending || undefined}
           onClick={() => {
             if (antigravityAuth.signed_in) {
               void refreshAntigravityAuth();
@@ -183,17 +219,26 @@ export function TopBar() {
               ? "Signed in to Google Antigravity — open Settings"
               : "One-click Sign in with Google Antigravity"
           }
-          className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-full border text-[11px] font-medium cursor-pointer transition-colors shrink-0 ${
+          className={`flex items-center gap-1.5 h-8 sm:h-7 px-2 sm:px-2.5 rounded-md border text-[11px] font-medium cursor-pointer transition-colors duration-150 motion-reduce:transition-none shrink-0 disabled:opacity-65 disabled:cursor-not-allowed ${
             antigravityAuth.signed_in
-              ? "border-border bg-surface hover:bg-surface-hover hover:border-border-bright text-ink"
-              : "border-border-bright bg-surface hover:bg-surface-hover hover:border-accent text-ink"
+              ? "border-border bg-surface hover:bg-surface-hover active:bg-surface-active hover:border-border-bright text-ink"
+              : "border-border-bright bg-surface hover:bg-surface-hover active:bg-surface-active hover:border-accent/70 text-ink"
           }`}
         >
-          <span
-            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              antigravityAuth.signed_in ? "bg-success" : "bg-accent"
-            }`}
-          />
+          {authPending ? (
+            <Loader2
+              data-icon="inline-start"
+              className="w-3.5 h-3.5 text-accent animate-spin motion-reduce:animate-none shrink-0"
+              aria-hidden="true"
+            />
+          ) : (
+            <span
+              aria-hidden="true"
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                antigravityAuth.signed_in ? "bg-success" : "bg-accent"
+              }`}
+            />
+          )}
           <span className="sm:hidden">
             {antigravityAuth.signed_in ? "Antigravity ✓" : "Sign in"}
           </span>
@@ -207,22 +252,27 @@ export function TopBar() {
           onClick={() => setPaletteOpen(true)}
           aria-label="Open Command Palette"
           title="Command Palette (Ctrl+K)"
-          className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-surface hover:bg-surface-hover border border-border hover:border-border-bright text-[11px] text-ink-secondary hover:text-ink cursor-pointer transition-colors shrink-0"
+          className="flex items-center gap-1.5 h-8 sm:h-7 px-2 rounded-md bg-surface hover:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright text-[11px] text-ink-secondary hover:text-ink cursor-pointer transition-colors duration-150 motion-reduce:transition-none shrink-0"
         >
-          <Command className="w-3.5 h-3.5 text-ink-secondary" />
-          <span className="hidden sm:inline font-mono text-[10px] text-ink-muted">
+          <Command className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />
+          <kbd className="hidden sm:inline-flex items-center px-1 py-0.5 rounded-sm bg-sunken border border-border-subtle font-mono text-[10px] leading-none text-ink-muted">
             Ctrl+K
-          </span>
+          </kbd>
         </button>
 
         <button
           type="button"
           onClick={handleCommitUrl}
+          disabled={syncing}
+          aria-busy={syncing || undefined}
           aria-label="Sync daemon state"
           title="Sync daemon state"
-          className="p-1.5 rounded-md bg-surface hover:bg-surface-hover border border-border hover:border-border-bright text-ink-secondary hover:text-ink cursor-pointer transition-colors shrink-0"
+          className="h-8 w-8 sm:h-7 sm:w-7 flex items-center justify-center rounded-md bg-surface hover:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright text-ink-secondary hover:text-ink cursor-pointer transition-colors duration-150 motion-reduce:transition-none shrink-0 disabled:opacity-70"
         >
-          <RefreshCw className="w-3.5 h-3.5" />
+          <RefreshCw
+            className={`w-3.5 h-3.5 ${syncing ? "animate-spin motion-reduce:animate-none" : ""}`}
+            aria-hidden="true"
+          />
         </button>
 
         <button
@@ -234,9 +284,9 @@ export function TopBar() {
           }}
           aria-label="Open Daemon Settings"
           title="Daemon Settings & API Keys"
-          className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-md bg-surface hover:bg-surface-hover border border-border hover:border-border-bright text-xs text-ink cursor-pointer transition-colors shrink-0"
+          className="flex items-center gap-1.5 h-8 sm:h-7 px-2 sm:px-2.5 rounded-md bg-surface hover:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright text-xs text-ink cursor-pointer transition-colors duration-150 motion-reduce:transition-none shrink-0"
         >
-          <Settings className="w-3.5 h-3.5 text-ink-secondary" />
+          <Settings className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />
           <span className="hidden sm:inline">Settings</span>
         </button>
       </div>
