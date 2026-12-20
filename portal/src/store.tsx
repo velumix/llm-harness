@@ -72,7 +72,7 @@ export interface AppContextValue {
   composerModel: string;
   setComposerModel: (m: string) => void;
   composerPrompt: string;
-  setComposerPrompt: (p: string) => void;
+  setComposerPrompt: React.Dispatch<React.SetStateAction<string>>;
   terminalCmd: string;
   setTerminalCmd: (c: string) => void;
 
@@ -88,7 +88,12 @@ export interface AppContextValue {
   refreshPlugins: (overrideBase?: string) => Promise<void>;
 
   openRunStream: (runId: string) => void;
-  launchRun: (mode: string, provider: string, model: string, prompt: string) => Promise<void>;
+  launchRun: (
+    mode: string,
+    provider: string,
+    model: string,
+    prompt: string,
+  ) => Promise<boolean>;
   launchShell: (cmd: string) => Promise<void>;
   launchPlugin: (
     name: string,
@@ -140,6 +145,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const searchQueryRef = useRef("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [selectedRunSnapshot, setSelectedRunSnapshot] = useState<Run | null>(
+    null,
+  );
   const selectedRunIdRef = useRef<string | null>(null);
   selectedRunIdRef.current = selectedRunId;
 
@@ -417,9 +425,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const launchRun = useCallback(
-    async (mode: string, provider: string, model: string, prompt: string) => {
+    async (
+      mode: string,
+      provider: string,
+      model: string,
+      prompt: string,
+    ): Promise<boolean> => {
       const trimmed = prompt.trim();
-      if (!trimmed) return;
+      if (!trimmed) return false;
       try {
         const run = await api.createRun(baseUrlRef.current, {
           prompt: trimmed,
@@ -427,12 +440,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           provider,
           model,
         });
+        setSelectedRunSnapshot(run);
+        setRuns((prev) =>
+          prev.some((r) => r.id === run.id) ? prev : [run, ...prev],
+        );
         openRunStream(run.id);
         void refreshRuns();
         void refreshTelemetry();
         void refreshHealth();
+        return true;
       } catch (err) {
         notify(`Launch failed: ${err instanceof Error ? err.message : String(err)}`);
+        return false;
       }
     },
     [notify, openRunStream, refreshHealth, refreshRuns, refreshTelemetry],
@@ -451,6 +470,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (name: string, args: Record<string, string | number | boolean>) => {
       try {
         const run = await api.runPlugin(baseUrlRef.current, name, args);
+        setSelectedRunSnapshot(run);
+        setRuns((prev) =>
+          prev.some((r) => r.id === run.id) ? prev : [run, ...prev],
+        );
         openRunStream(run.id);
         setView("mission_control");
         void refreshRuns();
@@ -493,6 +516,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
           selectedRunIdRef.current = null;
           setSelectedRunId(null);
+          setSelectedRunSnapshot(null);
           setStreamOutput("");
           setTerminalLines([]);
           updateWsStatus("idle");
@@ -664,16 +688,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [setAuthModalOpen, setPaletteOpen, setSettingsOpen]);
 
-  const selectedRun = useMemo(
-    () => runs.find((r) => r.id === selectedRunId) ?? null,
-    [runs, selectedRunId],
-  );
+  const selectedRun = useMemo(() => {
+    if (!selectedRunId) return null;
+    const fromList = runs.find((r) => r.id === selectedRunId);
+    if (fromList) return fromList;
+    return selectedRunSnapshot?.id === selectedRunId ? selectedRunSnapshot : null;
+  }, [runs, selectedRunId, selectedRunSnapshot]);
 
-  const isSelectedActive =
-    wsStatus === "running" ||
-    wsStatus === "queued" ||
-    wsStatus === "streaming" ||
-    wsStatus === "connecting";
+  // Derive active state from confirmed job status rather than socket transport alone,
+  // so replaying a saved terminal run never exposes Stop or locks the composer.
+  const isSelectedActive = useMemo(() => {
+    if (!selectedRunId) return false;
+    if (
+      wsStatus === "done" ||
+      wsStatus === "failed" ||
+      wsStatus === "cancelled"
+    ) {
+      return false;
+    }
+    if (wsStatus === "running" || wsStatus === "queued") {
+      return true;
+    }
+    return selectedRun?.status === "running" || selectedRun?.status === "queued";
+  }, [selectedRun?.status, selectedRunId, wsStatus]);
 
   const clearTerminalLines = useCallback(() => setTerminalLines([]), []);
 

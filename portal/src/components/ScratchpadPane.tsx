@@ -7,7 +7,17 @@ import {
   Settings,
   Square,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
 import { copyToClipboard, getProviderModels } from "../api";
 import { renderMarkdownSafe } from "../markdown";
 import { useApp } from "../store";
@@ -88,8 +98,15 @@ const FALLBACK_MODELS: Record<string, string[]> = {
   shell: ["termux-bash"],
 };
 
+const MIN_COMPOSER_HEIGHT_PX = 44;
+const MAX_COMPOSER_HEIGHT_PX = 160;
+const SHORT_SPLIT_PANE_HEIGHT_PX = 300;
+
 const PRESS_TRANSITION =
   "transition-colors duration-[var(--motion-duration-instant)] ease-snappy motion-reduce:transition-none";
+
+const ACTION_TRANSITION =
+  "transition-[opacity,transform] duration-[var(--motion-duration-instant)] ease-snappy motion-reduce:transition-none";
 
 function stateCue(status: string): { symbol: string; cls: string } {
   switch (status) {
@@ -128,17 +145,37 @@ export function ScratchpadPane() {
     setComposerModel,
     composerPrompt,
     setComposerPrompt,
+    settingsOpen,
     setSettingsOpen,
+    paletteOpen,
+    authModalOpen,
     launchRun,
     cancelSelected,
     notify,
   } = useApp();
 
   const [submitting, setSubmitting] = useState(false);
+  const [stoppingRunId, setStoppingRunId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [terminalFocused, setTerminalFocused] = useState(false);
+  const [compactPane, setCompactPane] = useState(false);
+  const paneRef = useRef<HTMLElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const submittingRef = useRef(false);
+  const stoppingRef = useRef(false);
+  const isComposingRef = useRef(false);
+  const lastFocusInScratchpadRef = useRef(false);
+  const prevActiveRef = useRef<{ runId: string | null; active: boolean }>({
+    runId: null,
+    active: false,
+  });
+  const lastObservedSizeRef = useRef<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
   const copyTimerRef = useRef<number | null>(null);
   const codeCopyTimersRef = useRef<Set<number>>(new Set());
+  const composerHintId = useId();
 
   useEffect(() => {
     const codeCopyTimers = codeCopyTimersRef.current;
@@ -153,19 +190,24 @@ export function ScratchpadPane() {
     };
   }, []);
 
-  // In Split view, give the single solid copper action to whichever pane holds focus,
-  // defaulting to Scratchpad when neither pane is focused.
+  // Track focus ownership for Split primary action and post-run focus return.
   useEffect(() => {
-    if (view !== "mission_control") {
-      setTerminalFocused(false);
-      return;
-    }
     const syncFocusOwner = () => {
       const active = document.activeElement as HTMLElement | null;
-      setTerminalFocused(
-        Boolean(active?.closest('[aria-label="Termux Console"]')),
-      );
+      if (active && active !== document.body) {
+        lastFocusInScratchpadRef.current = Boolean(
+          paneRef.current?.contains(active),
+        );
+      }
+      if (view === "mission_control") {
+        setTerminalFocused(
+          Boolean(active?.closest('[aria-label="Termux Console"]')),
+        );
+      } else {
+        setTerminalFocused(false);
+      }
     };
+    syncFocusOwner();
     document.addEventListener("focusin", syncFocusOwner);
     document.addEventListener("focusout", syncFocusOwner);
     return () => {
@@ -174,23 +216,223 @@ export function ScratchpadPane() {
     };
   }, [view]);
 
+  const syncTextareaHeight = useCallback(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const viewportHeight =
+      typeof window !== "undefined" && window.innerHeight > 0
+        ? window.innerHeight
+        : 768;
+    const viewportCap = Math.max(
+      MIN_COMPOSER_HEIGHT_PX,
+      Math.min(MAX_COMPOSER_HEIGHT_PX, Math.floor(viewportHeight * 0.25)),
+    );
+    const paneHeight = paneRef.current?.clientHeight ?? 0;
+    const maxHeight =
+      paneHeight > 0
+        ? Math.max(
+            MIN_COMPOSER_HEIGHT_PX,
+            Math.min(viewportCap, Math.floor(paneHeight * 0.35)),
+          )
+        : viewportCap;
+
+    el.style.height = "auto";
+    const computed =
+      typeof window !== "undefined" ? window.getComputedStyle(el) : null;
+    const borderY = computed
+      ? (Number.parseFloat(computed.borderTopWidth) || 0) +
+        (Number.parseFloat(computed.borderBottomWidth) || 0)
+      : 0;
+    const naturalHeight = el.scrollHeight + borderY;
+    const clampedHeight = Math.max(
+      MIN_COMPOSER_HEIGHT_PX,
+      Math.min(maxHeight, naturalHeight),
+    );
+    el.style.height = `${clampedHeight}px`;
+    el.style.overflowY = naturalHeight > maxHeight ? "auto" : "hidden";
+  }, []);
+
+  useLayoutEffect(() => {
+    syncTextareaHeight();
+  }, [composerPrompt, compactPane, syncTextareaHeight]);
+
+  useEffect(() => {
+    const syncLayoutMetrics = () => {
+      const paneEl = paneRef.current;
+      const paneHeight = paneEl?.clientHeight ?? 0;
+      const paneWidth = paneEl?.clientWidth ?? 0;
+      setCompactPane(
+        view === "mission_control" &&
+          paneHeight > 0 &&
+          paneHeight < SHORT_SPLIT_PANE_HEIGHT_PX,
+      );
+      if (
+        paneWidth !== lastObservedSizeRef.current.width ||
+        paneHeight !== lastObservedSizeRef.current.height
+      ) {
+        lastObservedSizeRef.current = { width: paneWidth, height: paneHeight };
+        syncTextareaHeight();
+      }
+    };
+
+    syncLayoutMetrics();
+    const handleWindowResize = () => {
+      syncLayoutMetrics();
+      syncTextareaHeight();
+    };
+    window.addEventListener("resize", handleWindowResize);
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && paneRef.current) {
+      observer = new ResizeObserver(() => {
+        syncLayoutMetrics();
+      });
+      observer.observe(paneRef.current);
+    }
+
+    return () => {
+      window.removeEventListener("resize", handleWindowResize);
+      observer?.disconnect();
+    };
+  }, [syncTextareaHeight, view]);
+
+  const focusComposer = useCallback(
+    (options?: { scrollIntoView?: boolean; onlyIfInScratchpad?: boolean }) => {
+      if (settingsOpen || paletteOpen || authModalOpen) return;
+      const el = textareaRef.current;
+      if (!el) return;
+      if (options?.onlyIfInScratchpad) {
+        const active = document.activeElement;
+        const inScratchpad = Boolean(
+          active && paneRef.current?.contains(active),
+        );
+        const droppedToBodyFromScratchpad =
+          (!active || active === document.body) &&
+          lastFocusInScratchpadRef.current;
+        if (!inScratchpad && !droppedToBodyFromScratchpad) return;
+      }
+      if (options?.scrollIntoView) {
+        el.scrollIntoView?.({ block: "nearest" });
+      }
+      lastFocusInScratchpadRef.current = true;
+      if (document.activeElement !== el) {
+        el.focus();
+      }
+    },
+    [authModalOpen, paletteOpen, settingsOpen],
+  );
+
+  // Return focus to the composer after an active stream completes or Stop disappears,
+  // without stealing focus from other panes or open overlays.
+  useEffect(() => {
+    const prev = prevActiveRef.current;
+    const sameRunCompleted =
+      prev.active &&
+      !isSelectedActive &&
+      prev.runId !== null &&
+      prev.runId === selectedRunId;
+    prevActiveRef.current = {
+      runId: selectedRunId,
+      active: isSelectedActive,
+    };
+
+    if (!isSelectedActive) {
+      setStoppingRunId(null);
+      stoppingRef.current = false;
+    }
+
+    if (sameRunCompleted) {
+      focusComposer({ onlyIfInScratchpad: true });
+    }
+  }, [focusComposer, isSelectedActive, selectedRunId]);
+
   const isShellMode =
     composerProvider === "shell" || composerPrompt.trim().startsWith("/sh ");
 
+  const isStopping =
+    stoppingRunId !== null && stoppingRunId === selectedRunId && isSelectedActive;
+
   const submitAction = async () => {
+    if (submittingRef.current || isSelectedActive) return;
     const prompt = composerPrompt;
-    if (!prompt.trim() || submitting) return;
+    if (!prompt.trim()) return;
     const isShell =
       composerProvider === "shell" || prompt.trim().startsWith("/sh ");
     const mode = isShell ? "shell" : "llm";
     const provider = isShell ? "shell" : composerProvider;
     const model = composerModel;
-    setComposerPrompt("");
+
+    submittingRef.current = true;
+    lastFocusInScratchpadRef.current = true;
     setSubmitting(true);
     try {
-      await launchRun(mode, provider, model, prompt);
+      const accepted = await launchRun(mode, provider, model, prompt);
+      if (accepted) {
+        setComposerPrompt((current) => (current === prompt ? "" : current));
+      }
+      focusComposer({ onlyIfInScratchpad: true });
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
+    }
+  };
+
+  const handleStop = async () => {
+    if (!selectedRunId || stoppingRef.current || !isSelectedActive) return;
+    const targetId = selectedRunId;
+    stoppingRef.current = true;
+    lastFocusInScratchpadRef.current = true;
+    setStoppingRunId(targetId);
+    try {
+      await cancelSelected();
+    } finally {
+      stoppingRef.current = false;
+      setStoppingRunId((current) => (current === targetId ? null : current));
+    }
+  };
+
+  const handleComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key !== "Enter") return;
+
+    if (
+      isComposingRef.current ||
+      e.nativeEvent.isComposing ||
+      e.keyCode === 229 ||
+      e.nativeEvent.keyCode === 229
+    ) {
+      return;
+    }
+
+    if (e.altKey) return;
+
+    const isModifiedSubmit = e.ctrlKey || e.metaKey;
+    const isPlainEnter = !e.shiftKey && !e.ctrlKey && !e.metaKey;
+
+    // Shift+Enter always adds a newline.
+    if (e.shiftKey && !isModifiedSubmit) return;
+
+    // While a run is active or launching, allow multiline drafting and block shortcuts.
+    if (isSelectedActive || submittingRef.current) {
+      if (isModifiedSubmit) {
+        e.preventDefault();
+      }
+      return;
+    }
+
+    // Shell exception: plain Enter inserts a newline; require Ctrl/Cmd+Enter or Run shell.
+    if (isShellMode) {
+      if (!isModifiedSubmit) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      void submitAction();
+      return;
+    }
+
+    // LLM mode: plain Enter or Ctrl/Cmd+Enter sends.
+    if (isPlainEnter || isModifiedSubmit) {
+      e.preventDefault();
+      if (e.repeat) return;
+      void submitAction();
     }
   };
 
@@ -343,7 +585,10 @@ export function ScratchpadPane() {
 
   const applyStarter = (item: StarterAction) => {
     setComposerProvider(item.provider);
+    setComposerModel("");
+    setModelCustom(false);
     setComposerPrompt(item.prompt);
+    focusComposer({ scrollIntoView: true });
   };
 
   const reloadSelectedIntoComposer = () => {
@@ -352,12 +597,21 @@ export function ScratchpadPane() {
       setComposerProvider(selectedRun.provider);
     }
     setComposerModel(selectedRun.model || "");
+    setModelCustom(false);
     setComposerPrompt(selectedRun.prompt || "");
     notify("Loaded prompt into composer");
+    focusComposer({ scrollIntoView: true });
   };
+
+  const composerHintText = isSelectedActive
+    ? "Run active · Enter adds a line · Each run starts fresh."
+    : isShellMode
+      ? "Ctrl/Cmd+Enter runs shell · Enter adds a line · Each run starts fresh."
+      : "Enter sends · Shift+Enter adds a line · Each run starts fresh.";
 
   return (
     <section
+      ref={paneRef}
       aria-label="LLM Scratchpad"
       className="flex-1 min-h-0 grid grid-rows-[auto_minmax(0,1fr)_auto] bg-canvas"
     >
@@ -415,18 +669,6 @@ export function ScratchpadPane() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {isSelectedActive && (
-            <button
-              type="button"
-              onClick={() => void cancelSelected()}
-              aria-label="Stop active run"
-              className={`min-h-11 px-3 rounded-sm bg-canvas hover:bg-surface-hover active:bg-surface-active border border-error text-action text-error inline-flex items-center gap-1 cursor-pointer ${PRESS_TRANSITION}`}
-            >
-              <Square className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
-              <span>Stop</span>
-            </button>
-          )}
-
           <button
             type="button"
             disabled={!streamOutput}
@@ -708,64 +950,102 @@ export function ScratchpadPane() {
                 />
               </div>
             )}
-
-            <span className="hidden md:inline font-mono text-meta text-ink-muted select-none ml-auto">
-              Ctrl+Enter
-            </span>
           </div>
 
           <div className="flex items-end gap-2">
             <textarea
-              rows={2}
+              ref={textareaRef}
+              rows={1}
               aria-label="Prompt input"
+              aria-describedby={composerHintId}
               value={composerPrompt}
               onChange={(e) => setComposerPrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-                  e.preventDefault();
-                  void submitAction();
-                }
+              onCompositionStart={() => {
+                isComposingRef.current = true;
               }}
+              onCompositionEnd={() => {
+                isComposingRef.current = false;
+              }}
+              onKeyDown={handleComposerKeyDown}
               placeholder={
-                isShellMode
-                  ? "Enter a shell command... (Ctrl+Enter)"
-                  : "Enter a prompt or /sh command... (Ctrl+Enter)"
+                isSelectedActive
+                  ? "Draft next prompt while run is active..."
+                  : isShellMode
+                    ? "Enter a shell command... (Ctrl/Cmd+Enter to run)"
+                    : "Enter a prompt or /sh command... (Enter to send)"
               }
-              className="flex-1 min-w-0 min-h-11 max-h-40 bg-canvas border border-input rounded-sm px-3 py-2 text-entry font-sans text-ink placeholder:text-ink-muted resize-y"
+              className="flex-1 min-w-0 min-h-11 max-h-[max(44px,min(10rem,25dvh))] bg-canvas border border-input rounded-sm px-3 py-2 text-entry font-sans text-ink placeholder:text-ink-muted resize-none"
             />
 
-            <button
-              type="button"
-              onClick={() => {
-                void submitAction();
-              }}
-              disabled={!composerPrompt.trim() || submitting}
-              aria-busy={submitting}
-              aria-label={isShellMode ? "Run shell" : "Run prompt"}
-              className={`min-h-11 min-w-11 px-4 rounded-sm text-action inline-flex items-center justify-center gap-1 shrink-0 cursor-pointer disabled:bg-surface disabled:text-ink-muted disabled:border disabled:border-border disabled:cursor-not-allowed ${PRESS_TRANSITION} ${
-                ownsPrimaryAction
-                  ? "bg-primary text-primary-foreground border border-primary active:bg-surface-active active:text-ink active:border-border-bright"
-                  : "bg-canvas text-ink border border-border-bright hover:bg-surface-hover active:bg-surface-active"
-              }`}
-            >
-              {submitting ? (
-                <Spinner data-icon="inline-start" size="xs" />
-              ) : (
-                <Play
-                  data-icon="inline-start"
-                  className="w-[18px] h-[18px] shrink-0"
-                  aria-hidden="true"
-                />
-              )}
-              <span>
-                {submitting
-                  ? "Running..."
-                  : isShellMode
-                    ? "Run shell"
-                    : "Run"}
-              </span>
-            </button>
+            {isSelectedActive ? (
+              <button
+                key="composer-stop"
+                type="button"
+                onClick={() => {
+                  void handleStop();
+                }}
+                disabled={isStopping}
+                aria-busy={isStopping}
+                aria-label="Stop active run"
+                className={`ui-enter-fade min-h-11 min-w-11 px-4 rounded-sm bg-canvas hover:bg-surface-hover active:bg-surface-active active:scale-[0.98] motion-reduce:active:scale-100 disabled:active:scale-100 disabled:bg-surface disabled:border-border disabled:text-ink-muted disabled:cursor-not-allowed border border-error text-action text-error inline-flex items-center justify-center gap-1 shrink-0 cursor-pointer ${ACTION_TRANSITION}`}
+              >
+                {isStopping ? (
+                  <Spinner data-icon="inline-start" size="xs" />
+                ) : (
+                  <Square
+                    data-icon="inline-start"
+                    className="w-[18px] h-[18px] shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{isStopping ? "Stopping..." : "Stop"}</span>
+              </button>
+            ) : (
+              <button
+                key="composer-run"
+                type="button"
+                onClick={() => {
+                  void submitAction();
+                }}
+                disabled={!composerPrompt.trim() || submitting}
+                aria-busy={submitting}
+                aria-label={isShellMode ? "Run shell" : "Run prompt"}
+                className={`ui-enter-fade min-h-11 min-w-11 px-4 rounded-sm text-action inline-flex items-center justify-center gap-1 shrink-0 cursor-pointer active:scale-[0.98] motion-reduce:active:scale-100 disabled:active:scale-100 disabled:bg-surface disabled:text-ink-muted disabled:border disabled:border-border disabled:cursor-not-allowed ${ACTION_TRANSITION} ${
+                  ownsPrimaryAction
+                    ? "bg-primary text-primary-foreground border border-primary active:bg-surface-active active:text-ink active:border-border-bright"
+                    : "bg-canvas text-ink border border-border-bright hover:bg-surface-hover active:bg-surface-active"
+                }`}
+              >
+                {submitting ? (
+                  <Spinner data-icon="inline-start" size="xs" />
+                ) : (
+                  <Play
+                    data-icon="inline-start"
+                    className="w-[18px] h-[18px] shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>
+                  {submitting
+                    ? "Running..."
+                    : isShellMode
+                      ? "Run shell"
+                      : "Run"}
+                </span>
+              </button>
+            )}
           </div>
+
+          <p
+            id={composerHintId}
+            className={
+              compactPane
+                ? "sr-only"
+                : "font-mono text-meta text-ink-muted select-none"
+            }
+          >
+            {composerHintText}
+          </p>
         </div>
       </div>
     </section>
