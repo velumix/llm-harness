@@ -53,6 +53,8 @@ export interface AppContextValue {
   pluginsInfo: PluginsListResponse;
 
   runs: Run[];
+  initialRunsPending: boolean;
+  runsErr: string | null;
   searchQuery: string;
   setSearchQuery: (q: string) => void;
   statusFilter: StatusFilter;
@@ -72,7 +74,7 @@ export interface AppContextValue {
   composerModel: string;
   setComposerModel: (m: string) => void;
   composerPrompt: string;
-  setComposerPrompt: (p: string) => void;
+  setComposerPrompt: React.Dispatch<React.SetStateAction<string>>;
   terminalCmd: string;
   setTerminalCmd: (c: string) => void;
 
@@ -88,7 +90,12 @@ export interface AppContextValue {
   refreshPlugins: (overrideBase?: string) => Promise<void>;
 
   openRunStream: (runId: string) => void;
-  launchRun: (mode: string, provider: string, model: string, prompt: string) => Promise<void>;
+  launchRun: (
+    mode: string,
+    provider: string,
+    model: string,
+    prompt: string,
+  ) => Promise<boolean>;
   launchShell: (cmd: string) => Promise<void>;
   launchPlugin: (
     name: string,
@@ -101,6 +108,10 @@ export interface AppContextValue {
   startGoogleCodeLogin: () => Promise<void>;
   finishGoogleSignIn: () => void;
   cancelGoogleLogin: () => Promise<void>;
+}
+
+function isOutcome(status: string) {
+  return status === "done" || status === "failed" || status === "cancelled";
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -136,10 +147,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [pluginsInfo, setPluginsInfo] = useState<PluginsListResponse>(EMPTY_PLUGINS_LIST);
 
   const [runs, setRuns] = useState<Run[]>([]);
+  const [initialRunsPending, setInitialRunsPending] = useState(true);
+  const [runsErr, setRunsErr] = useState<string | null>(null);
   const [searchQuery, setSearchQueryState] = useState("");
   const searchQueryRef = useRef("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [selectedRun, setSelectedRun] = useState<Run | null>(null);
   const selectedRunIdRef = useRef<string | null>(null);
   selectedRunIdRef.current = selectedRunId;
 
@@ -160,22 +174,101 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const activeWsRef = useRef<WebSocket | null>(null);
+  const tokenBufferRef = useRef("");
+  const tokenRafRef = useRef<number | null>(null);
+  const tokenStreamWsRef = useRef<WebSocket | null>(null);
   const authPollGenRef = useRef(0);
   const authPollTimerRef = useRef<number | null>(null);
   const nextUidRef = useRef(1);
 
   const nextUid = useCallback(() => nextUidRef.current++, []);
 
+  const cancelPendingTokenFlush = useCallback(() => {
+    if (tokenRafRef.current !== null) {
+      window.cancelAnimationFrame(tokenRafRef.current);
+      tokenRafRef.current = null;
+    }
+    tokenBufferRef.current = "";
+    tokenStreamWsRef.current = null;
+  }, []);
+
+  const flushPendingTokens = useCallback((expectedWs?: WebSocket | null) => {
+    if (tokenRafRef.current !== null) {
+      window.cancelAnimationFrame(tokenRafRef.current);
+      tokenRafRef.current = null;
+    }
+    if (expectedWs && activeWsRef.current !== expectedWs) {
+      tokenBufferRef.current = "";
+      tokenStreamWsRef.current = null;
+      return;
+    }
+    const chunk = tokenBufferRef.current;
+    tokenBufferRef.current = "";
+    tokenStreamWsRef.current = null;
+    if (chunk) {
+      setStreamOutput((prev) => prev + chunk);
+    }
+  }, []);
+
+  const enqueueStreamToken = useCallback((ws: WebSocket, piece: string) => {
+    if (!piece) return;
+    const armFrame = () => {
+      tokenRafRef.current = window.requestAnimationFrame(() => {
+        tokenRafRef.current = null;
+        if (activeWsRef.current !== ws || tokenStreamWsRef.current !== ws) {
+          tokenBufferRef.current = "";
+          tokenStreamWsRef.current = null;
+          return;
+        }
+        const buffered = tokenBufferRef.current;
+        tokenBufferRef.current = "";
+        if (buffered) {
+          setStreamOutput((prev) => prev + buffered);
+          armFrame();
+        } else {
+          tokenStreamWsRef.current = null;
+        }
+      });
+    };
+    if (tokenRafRef.current === null) {
+      tokenStreamWsRef.current = ws;
+      setStreamOutput((prev) => prev + piece);
+      armFrame();
+    } else {
+      tokenBufferRef.current += piece;
+    }
+  }, []);
+
   const updateWsStatus = useCallback((next: string) => {
     wsStatusRef.current = next;
     setWsStatus(next);
   }, []);
 
+  const resetSelection = useCallback((id: string | null, record?: Run) => {
+    cancelPendingTokenFlush();
+    const socket = activeWsRef.current;
+    activeWsRef.current = null;
+    socket?.close();
+    selectedRunIdRef.current = id;
+    setSelectedRunId(id);
+    setSelectedRun(record ?? null);
+    setWsDurationMs(0);
+    setStreamOutput("");
+    setTerminalLines([]);
+    updateWsStatus(id ? "connecting" : "idle");
+  }, [cancelPendingTokenFlush, updateWsStatus]);
+
   const setBaseUrl = useCallback((url: string) => {
     const cleaned = api.cleanBaseUrl(url);
+    if (cleaned !== baseUrlRef.current) {
+      resetSelection(null);
+      setRuns([]);
+      setRunsErr(null);
+      setInitialRunsPending(true);
+    }
     baseUrlRef.current = cleaned;
     setBaseUrlState(cleaned);
-  }, []);
+  }, [resetSelection]);
 
   const setSettingsOpen = useCallback((open: boolean) => {
     settingsOpenRef.current = open;
@@ -267,43 +360,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  const openRunStreamRef = useRef<(runId: string) => void>(() => {});
+  const openRunStreamRef = useRef<(runId: string, run: Run) => void>(() => {});
+  const listRequest = useRef(0);
 
   const refreshRuns = useCallback(
     async (overrideQuery?: string, overrideBase?: string) => {
       const base = overrideBase ?? baseUrlRef.current;
       const q = overrideQuery ?? searchQueryRef.current;
+      const request = ++listRequest.current;
       try {
         const list = await api.getRuns(base, q);
-        const hadSelection = selectedRunIdRef.current !== null;
+        if (request !== listRequest.current || base !== baseUrlRef.current) return;
+        setRunsErr(null);
+        setInitialRunsPending(false);
         setRuns(list);
-        if (!hadSelection && list.length > 0) {
-          openRunStreamRef.current(list[0].id);
+        const id = selectedRunIdRef.current;
+        if (!id && list.length > 0) {
+          openRunStreamRef.current(list[0].id, list[0]);
+        } else {
+          // Search only changes the list. Keep the open exchange and any
+          // terminal status/error already delivered by its socket.
+          const match = list.find((run) => run.id === id);
+          if (match) {
+            setSelectedRun((prev) => {
+              if (prev?.id !== match.id) return prev;
+              if (!isOutcome(prev.status)) return match;
+              return {
+                ...match,
+                status: prev.status,
+                duration_ms: prev.duration_ms || match.duration_ms,
+                error: prev.error || match.error,
+              };
+            });
+          }
         }
-      } catch {
-        // ignore transient error
+      } catch (err) {
+        if (request !== listRequest.current || base !== baseUrlRef.current) return;
+        setRunsErr(err instanceof Error ? err.message : String(err));
+        setInitialRunsPending(false);
       }
     },
     [],
   );
 
   const openRunStream = useCallback(
-    (runId: string) => {
-      if (activeWsRef.current) {
-        try {
-          activeWsRef.current.close();
-        } catch {
-          // ignore
-        }
-        activeWsRef.current = null;
-      }
-
-      selectedRunIdRef.current = runId;
-      setSelectedRunId(runId);
-      setStreamOutput("");
-      setTerminalLines([]);
-      setWsDurationMs(0);
-      updateWsStatus("connecting");
+    (runId: string, record?: Run) => {
+      resetSelection(runId, record);
 
       const wsUrl = api.wsUrlForRun(baseUrlRef.current, runId);
       let ws: WebSocket;
@@ -326,7 +428,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const parsed = JSON.parse(ev.data) as StreamEvent;
           if (parsed.type === "log") {
             if (parsed.stream === "token") {
-              setStreamOutput((prev) => prev + (parsed.line ?? ""));
+              enqueueStreamToken(ws, parsed.line ?? "");
             } else {
               const lineUid = nextUid();
               setTerminalLines((prev) => [
@@ -341,8 +443,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ]);
             }
           } else if (parsed.type === "status") {
-            const nextStatus = parsed.status ?? "done";
+            const nextStatus = parsed.status?.trim();
+            if (!nextStatus) return;
+            if (isOutcome(nextStatus)) {
+              flushPendingTokens(ws);
+            }
             updateWsStatus(nextStatus);
+            setSelectedRun((prev) =>
+              prev?.id === runId
+                ? {
+                    ...prev,
+                    status: nextStatus,
+                    error: parsed.error || prev.error,
+                    duration_ms: parsed.duration_ms || prev.duration_ms,
+                  }
+                : prev,
+            );
             if (parsed.duration_ms && parsed.duration_ms > 0) {
               setWsDurationMs(parsed.duration_ms);
             }
@@ -369,19 +485,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       ws.onerror = () => {
         if (activeWsRef.current !== ws) return;
-        updateWsStatus("error");
+        flushPendingTokens(ws);
+        if (!isOutcome(wsStatusRef.current)) updateWsStatus("error");
       };
 
-      ws.onclose = (ev) => {
+      ws.onclose = () => {
         if (activeWsRef.current !== ws) return;
-        if (ev.code !== 1000) {
-          if (wsStatusRef.current === "streaming" || wsStatusRef.current === "connecting") {
-            updateWsStatus("closed");
-          }
-        }
+        flushPendingTokens(ws);
+        if (!isOutcome(wsStatusRef.current)) updateWsStatus("closed");
       };
     },
-    [nextUid, refreshRuns, refreshTelemetry, updateWsStatus],
+    [
+      enqueueStreamToken,
+      flushPendingTokens,
+      nextUid,
+      refreshRuns,
+      refreshTelemetry,
+      resetSelection,
+      updateWsStatus,
+    ],
   );
   openRunStreamRef.current = openRunStream;
 
@@ -397,8 +519,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const syncAll = useCallback(
     (overrideBase?: string) => {
       const cleaned = api.saveBaseUrl(overrideBase ?? baseUrlRef.current);
-      baseUrlRef.current = cleaned;
-      setBaseUrlState(cleaned);
+      setBaseUrl(cleaned);
       void refreshHealth(cleaned);
       void refreshTelemetry(cleaned);
       void refreshRuns(undefined, cleaned);
@@ -407,6 +528,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       void refreshPlugins(cleaned);
     },
     [
+      setBaseUrl,
       refreshAntigravityAuth,
       refreshHealth,
       refreshPlugins,
@@ -417,22 +539,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const launchRun = useCallback(
-    async (mode: string, provider: string, model: string, prompt: string) => {
+    async (
+      mode: string,
+      provider: string,
+      model: string,
+      prompt: string,
+    ): Promise<boolean> => {
       const trimmed = prompt.trim();
-      if (!trimmed) return;
+      if (!trimmed) return false;
       try {
-        const run = await api.createRun(baseUrlRef.current, {
+        const selection = selectedRunIdRef.current;
+        const base = baseUrlRef.current;
+        const run = await api.createRun(base, {
           prompt: trimmed,
           mode,
           provider,
           model,
         });
-        openRunStream(run.id);
+        if (base !== baseUrlRef.current) return true;
+        setRuns((prev) =>
+          prev.some((r) => r.id === run.id) ? prev : [run, ...prev],
+        );
+        if (selectedRunIdRef.current === selection) openRunStream(run.id, run);
         void refreshRuns();
         void refreshTelemetry();
         void refreshHealth();
+        return true;
       } catch (err) {
         notify(`Launch failed: ${err instanceof Error ? err.message : String(err)}`);
+        return false;
       }
     },
     [notify, openRunStream, refreshHealth, refreshRuns, refreshTelemetry],
@@ -450,8 +585,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const launchPlugin = useCallback(
     async (name: string, args: Record<string, string | number | boolean>) => {
       try {
-        const run = await api.runPlugin(baseUrlRef.current, name, args);
-        openRunStream(run.id);
+        const base = baseUrlRef.current;
+        const run = await api.runPlugin(base, name, args);
+        if (base !== baseUrlRef.current) return;
+        setRuns((prev) =>
+          prev.some((r) => r.id === run.id) ? prev : [run, ...prev],
+        );
+        openRunStream(run.id, run);
         setView("mission_control");
         void refreshRuns();
         void refreshTelemetry();
@@ -481,22 +621,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (id: string) => {
       const wasSelected = selectedRunIdRef.current === id;
       try {
-        await api.deleteRun(baseUrlRef.current, id);
-        if (wasSelected) {
-          if (activeWsRef.current) {
-            try {
-              activeWsRef.current.close();
-            } catch {
-              // ignore
-            }
-            activeWsRef.current = null;
-          }
-          selectedRunIdRef.current = null;
-          setSelectedRunId(null);
-          setStreamOutput("");
-          setTerminalLines([]);
-          updateWsStatus("idle");
-        }
+        const base = baseUrlRef.current;
+        await api.deleteRun(base, id);
+        if (base !== baseUrlRef.current) return;
+        if (wasSelected && selectedRunIdRef.current === id) resetSelection(null);
         void refreshRuns();
         void refreshTelemetry();
         void refreshHealth();
@@ -505,7 +633,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         notify(`Delete failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
-    [notify, refreshHealth, refreshRuns, refreshTelemetry, updateWsStatus],
+    [notify, refreshHealth, refreshRuns, refreshTelemetry, resetSelection],
   );
 
   const finishGoogleSignIn = useCallback(() => {
@@ -625,6 +753,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 10_000);
     return () => {
       window.clearInterval(id);
+      cancelPendingTokenFlush();
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
@@ -639,7 +768,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
     };
-  }, [refreshHealth, refreshTelemetry, syncAll]);
+  }, [cancelPendingTokenFlush, refreshHealth, refreshTelemetry, syncAll]);
 
   // Global keyboard shortcuts (Ctrl+K Palette, Ctrl+B Sidebar, Esc closes top-most overlay)
   useEffect(() => {
@@ -664,16 +793,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [setAuthModalOpen, setPaletteOpen, setSettingsOpen]);
 
-  const selectedRun = useMemo(
-    () => runs.find((r) => r.id === selectedRunId) ?? null,
-    [runs, selectedRunId],
-  );
-
-  const isSelectedActive =
-    wsStatus === "running" ||
-    wsStatus === "queued" ||
-    wsStatus === "streaming" ||
-    wsStatus === "connecting";
+  // Derive active state from confirmed job status rather than socket transport alone,
+  // so replaying a saved terminal run never exposes Stop or locks the composer.
+  const isSelectedActive = useMemo(() => {
+    if (!selectedRunId) return false;
+    if (isOutcome(wsStatus)) return false;
+    if (wsStatus === "running" || wsStatus === "queued") {
+      return true;
+    }
+    return selectedRun?.status === "running" || selectedRun?.status === "queued";
+  }, [selectedRun?.status, selectedRunId, wsStatus]);
 
   const clearTerminalLines = useCallback(() => setTerminalLines([]), []);
 
@@ -704,6 +833,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     pluginsInfo,
 
     runs,
+    initialRunsPending,
+    runsErr,
     searchQuery,
     setSearchQuery,
     statusFilter,
@@ -738,7 +869,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     refreshAntigravityAuth,
     refreshPlugins,
 
-    openRunStream,
+    openRunStream: (id) => openRunStream(
+      id,
+      selectedRun?.id === id ? selectedRun : runs.find((run) => run.id === id),
+    ),
     launchRun,
     launchShell,
     launchPlugin,

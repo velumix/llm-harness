@@ -6,7 +6,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import { useApp } from "../store";
 import { formatDuration, shortTime, type Run, type StatusFilter } from "../types";
 import { Skeleton, Spinner } from "./ui/motion";
@@ -49,10 +50,13 @@ function getRunStateMeta(status: Run["status"]): {
 
 export function JobSidebar() {
   const {
+    view,
+    setView,
     sidebarOpen,
     setSidebarOpen,
     runs,
-    health,
+    initialRunsPending,
+    runsErr,
     healthErr,
     refreshRuns,
     searchQuery,
@@ -70,13 +74,6 @@ export function JobSidebar() {
 
   const [refreshing, setRefreshing] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [hasReceivedRuns, setHasReceivedRuns] = useState(false);
-
-  useEffect(() => {
-    if (runs.length > 0) {
-      setHasReceivedRuns(true);
-    }
-  }, [runs.length]);
 
   const filterCounts = useMemo(() => {
     let active = 0;
@@ -134,18 +131,18 @@ export function JobSidebar() {
   if (!sidebarOpen) return null;
 
   const hasFiltersActive = statusFilter !== "all" || searchQuery.trim().length > 0;
+  const loadError = healthErr || runsErr;
   const isInitialLoading =
-    !hasReceivedRuns &&
+    initialRunsPending &&
     runs.length === 0 &&
-    !healthErr &&
-    !searchQuery.trim() &&
-    (!health || (health.run_count ?? 0) > 0);
+    !loadError &&
+    !searchQuery.trim();
   const showSkeletons = isInitialLoading || (refreshing && runs.length === 0);
   const showLoadError =
     !showSkeletons &&
     filteredRuns.length === 0 &&
     runs.length === 0 &&
-    Boolean(healthErr);
+    Boolean(loadError);
 
   const summaryText =
     filterCounts.failed > 0
@@ -170,19 +167,31 @@ export function JobSidebar() {
     }
   };
 
+  const closeOverlay = () => {
+    const overlay = window.matchMedia?.("(width < 50rem)")?.matches ?? window.innerWidth < 800;
+    if (overlay) setSidebarOpen(false);
+  };
+
   const handleSelectRun = (runId: string) => {
     openRunStream(runId);
-    if (typeof window !== "undefined" && window.innerWidth < 768) {
-      setSidebarOpen(false);
-    }
+    closeOverlay();
   };
 
   const handleLoadRun = (run: Run) => {
-    setComposerProvider(
-      run.mode === "shell" ? "shell" : run.provider || "echo",
-    );
-    setComposerModel(run.model || "");
-    setComposerPrompt(run.prompt);
+    // Mount the editor and close the sheet in this user gesture so mobile
+    // browsers can focus it even when Load was invoked from another pane.
+    flushSync(() => {
+      if (view !== "mission_control" && view !== "scratchpad_only") {
+        setView("scratchpad_only");
+      }
+      closeOverlay();
+      setComposerProvider(run.mode === "shell" ? "shell" : run.provider || "echo");
+      setComposerModel(run.model || "");
+      setComposerPrompt(run.prompt);
+    });
+    const editor = document.getElementById("scratchpad-prompt");
+    editor?.scrollIntoView?.({ block: "nearest" });
+    editor?.focus();
     notify("Loaded prompt into Scratchpad");
   };
 
@@ -342,7 +351,7 @@ export function JobSidebar() {
               <div className="min-w-0 space-y-1">
                 <p className="text-action text-ink">Could not load runs</p>
                 <p className="font-mono text-meta text-error break-words">
-                  {healthErr}
+                  {loadError}
                 </p>
               </div>
             </div>
@@ -351,7 +360,7 @@ export function JobSidebar() {
               onClick={() => void handleRefresh()}
               disabled={refreshing}
               aria-busy={refreshing || undefined}
-              className={`inline-flex items-center gap-1.5 min-h-11 md:min-h-8 px-3 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-ink cursor-pointer disabled:cursor-not-allowed ${PRESS_FILL}`}
+              className={`inline-flex items-center gap-1.5 min-h-11 px-3 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-ink cursor-pointer disabled:cursor-not-allowed ${PRESS_FILL}`}
             >
               {refreshing ? (
                 <Spinner size="xs" data-icon="inline-start" />
@@ -378,7 +387,7 @@ export function JobSidebar() {
                   setStatusFilter("all");
                   if (searchQuery) setSearchQuery("");
                 }}
-                className={`inline-flex items-center min-h-11 md:min-h-8 px-3 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-ink cursor-pointer ${PRESS_FILL}`}
+                className={`inline-flex items-center min-h-11 px-3 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-ink cursor-pointer ${PRESS_FILL}`}
               >
                 Reset filters
               </button>
@@ -411,7 +420,7 @@ export function JobSidebar() {
                   return (
                     <li
                       key={run.id}
-                      className="ui-enter-fade group relative border-b border-border"
+                      className="group relative border-b border-border"
                     >
                       <button
                         type="button"
@@ -471,7 +480,7 @@ export function JobSidebar() {
                             aria-label="Load run into composer"
                             title="Load into composer"
                             onClick={() => handleLoadRun(run)}
-                            className={`inline-flex items-center gap-1.5 min-h-11 md:min-h-8 px-2.5 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-ink cursor-pointer ${PRESS_FILL}`}
+                            className={`inline-flex items-center gap-1.5 min-h-11 px-2.5 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-ink cursor-pointer ${PRESS_FILL}`}
                           >
                             <RefreshCw className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />
                             <span>Load</span>
@@ -483,7 +492,7 @@ export function JobSidebar() {
                             disabled={isDeleting}
                             aria-busy={isDeleting || undefined}
                             onClick={() => void handleDeleteRun(run.id)}
-                            className={`inline-flex items-center gap-1.5 min-h-11 md:min-h-8 px-2.5 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-error cursor-pointer disabled:cursor-not-allowed ${PRESS_FILL}`}
+                            className={`inline-flex items-center gap-1.5 min-h-11 px-2.5 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-error cursor-pointer disabled:cursor-not-allowed ${PRESS_FILL}`}
                           >
                             {isDeleting ? (
                               <Spinner size="xs" data-icon="inline-start" />

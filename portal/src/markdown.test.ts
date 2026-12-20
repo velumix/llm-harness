@@ -91,4 +91,42 @@ describe("renderMarkdownSafe", () => {
     expect(html.toLowerCase()).not.toContain("<script");
     expect(html.toLowerCase()).not.toContain("onerror");
   });
+
+  it("defers syntax highlighting while streaming, keeps copy markup and sanitization, and highlights when settled", () => {
+    const md = [
+      "```ts",
+      "const tag = '<script>alert(1)</script>';",
+      "```",
+      "",
+      "<img src=x onerror=alert(2)>",
+    ].join("\n");
+
+    const liveHtml = renderMarkdownSafe(md, { streaming: true });
+    const liveContainer = document.createElement("div");
+    liveContainer.innerHTML = liveHtml;
+
+    const liveCopyBtn = liveContainer.querySelector<HTMLButtonElement>(
+      'button.md-copy-btn[data-copy-code="1"]',
+    );
+    expect(liveCopyBtn).not.toBeNull();
+    expect(liveCopyBtn?.getAttribute("aria-label")).toBe("Copy code");
+    expect(liveContainer.querySelector(".md-code-lang")?.textContent).toBe("ts");
+
+    const liveCode = liveContainer.querySelector("pre > code");
+    expect(liveCode).not.toBeNull();
+    expect(liveCode?.classList.contains("hljs")).toBe(false);
+    expect(liveCode?.querySelector(".hljs-keyword")).toBeNull();
+    expect(liveCode?.textContent).toBe("const tag = '<script>alert(1)</script>';");
+    expect(liveContainer.querySelector("[onerror]")).toBeNull();
+    expect(liveContainer.querySelector("script")).toBeNull();
+
+    const settledHtml = renderMarkdownSafe(md, { streaming: false });
+    const settledContainer = document.createElement("div");
+    settledContainer.innerHTML = settledHtml;
+    const settledCode = settledContainer.querySelector("pre > code");
+    expect(settledCode?.classList.contains("hljs")).toBe(true);
+    expect(settledCode?.classList.contains("language-ts")).toBe(true);
+    expect(settledCode?.querySelector(".hljs-keyword")).not.toBeNull();
+    expect(settledCode?.textContent).toBe("const tag = '<script>alert(1)</script>';");
+  });
 });
