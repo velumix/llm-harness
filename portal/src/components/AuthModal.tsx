@@ -1,15 +1,24 @@
-import { Check, CheckCircle2, Copy, ExternalLink, X } from "lucide-react";
+import { Check, Copy, ExternalLink, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as api from "../api";
 import { useApp } from "../store";
-import { RingProgress, Spinner } from "./ui/motion";
+import { Spinner } from "./ui/motion";
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-const BUTTON_MOTION_CLASS =
-  "transition-[background-color,border-color,color,opacity,transform] duration-[var(--motion-duration-fast)] ease-standard active:duration-100 active:ease-snappy motion-safe:enabled:active:[transform:scale(0.97)] motion-reduce:transition-none";
+const PRESS_TRANSITION_CLASS =
+  "transition-colors duration-[var(--motion-duration-instant)] ease-snappy motion-reduce:transition-none";
+
+const PRIMARY_BUTTON_CLASS =
+  `min-h-11 px-4 rounded-sm bg-accent text-accent-foreground border border-accent hover:border-ink active:bg-surface-active active:text-ink disabled:bg-surface-active disabled:border-border-bright disabled:text-ink-muted disabled:cursor-not-allowed text-action inline-flex items-center justify-center gap-2 cursor-pointer ${PRESS_TRANSITION_CLASS}`;
+
+const SECONDARY_BUTTON_CLASS =
+  `min-h-11 px-3 rounded-sm bg-canvas border border-border-bright text-action text-ink hover:bg-surface-hover active:bg-surface-active disabled:bg-surface disabled:border-border disabled:text-ink-muted disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 cursor-pointer ${PRESS_TRANSITION_CLASS}`;
+
+const TEXT_ACTION_CLASS =
+  `min-h-11 px-2 rounded-sm bg-transparent text-action text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active disabled:text-ink-muted disabled:cursor-not-allowed inline-flex items-center gap-1.5 cursor-pointer ${PRESS_TRANSITION_CLASS}`;
 
 function trapFocusKeyDown(
   ev: React.KeyboardEvent<HTMLElement>,
@@ -241,7 +250,7 @@ export function AuthModal() {
 
   return createPortal(
     <div
-      className="ui-enter-backdrop fixed inset-0 z-50 bg-canvas/80 backdrop-blur-xs flex items-center justify-center p-4"
+      className="ui-enter-backdrop fixed inset-0 z-50 bg-canvas/72 flex items-center justify-center p-3 sm:p-4"
       onClick={() => setAuthModalOpen(false)}
     >
       <div
@@ -252,25 +261,23 @@ export function AuthModal() {
         aria-describedby="auth-modal-desc"
         tabIndex={-1}
         onKeyDown={(ev) => trapFocusKeyDown(ev, dialogRef.current)}
-        className="ui-enter-fade-rise [animation-duration:var(--motion-duration-panel)] w-full max-w-md rounded-lg bg-surface-raised border border-border shadow-2xl overflow-hidden focus:outline-none"
+        className="ui-enter-dialog w-full max-w-[28rem] max-h-[calc(100dvh-1.5rem)] bg-surface border border-border-bright flex flex-col focus-visible:-outline-offset-2"
         onClick={(ev) => ev.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-border bg-surface flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-md bg-sunken border border-border flex items-center justify-center shrink-0">
-              <GoogleMark className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
+        <div className="px-3 sm:px-4 py-3 border-b border-border bg-surface flex items-start justify-between gap-3 shrink-0">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <GoogleMark className="w-5 h-5 mt-0.5 shrink-0" />
+            <div className="min-w-0 space-y-0.5">
               <h2
                 id="auth-modal-title"
-                className="label-display text-sm font-medium text-ink-secondary truncate"
+                className="text-title text-ink"
               >
                 Google Antigravity Sign-In
               </h2>
               <p
                 id="auth-modal-desc"
-                className="text-[11px] font-mono text-ink-muted truncate"
+                className="font-mono text-meta text-ink-muted truncate"
               >
                 {headerSubtitle}
               </p>
@@ -282,49 +289,42 @@ export function AuthModal() {
             onClick={() => setAuthModalOpen(false)}
             aria-label="Close Google Antigravity Sign-In"
             title="Close (Esc)"
-            className={`min-h-8 min-w-8 flex items-center justify-center rounded-md text-ink-secondary hover:text-ink focus-visible:text-ink hover:bg-surface-hover focus-visible:bg-surface-hover cursor-pointer shrink-0 ${BUTTON_MOTION_CLASS}`}
+            className={`min-h-11 min-w-11 inline-flex items-center justify-center rounded-sm bg-transparent text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active cursor-pointer shrink-0 ${PRESS_TRANSITION_CLASS}`}
           >
-            <X aria-hidden="true" className="w-4 h-4" />
+            <X aria-hidden="true" className="w-5 h-5" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-5 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-4 py-4 space-y-4">
           {antigravityAuth.signed_in ? (
             <div key={authPhase} className="ui-enter-fade space-y-4">
-              <div className="rounded-md bg-success/10 border border-success/30 p-4 space-y-2.5">
-                <div className="flex items-center gap-2 text-success">
-                  <CheckCircle2
-                    aria-hidden="true"
-                    className="w-4 h-4 shrink-0"
-                  />
-                  <span className="text-sm font-semibold text-ink">
-                    Signed in to Google Antigravity
-                  </span>
-                </div>
+              <div className="space-y-2">
+                <p
+                  role="status"
+                  className="font-mono text-meta font-semibold text-success flex items-center gap-2 border-y border-border py-2.5"
+                >
+                  <span aria-hidden="true">✓</span>
+                  <span>Signed in to Google Antigravity</span>
+                </p>
+
                 {antigravityAuth.status_text && (
-                  <p className="text-xs font-mono text-ink-secondary break-words">
+                  <p className="text-reading text-ink-secondary break-words">
                     {antigravityAuth.status_text}
                   </p>
                 )}
+
                 {antigravityAuth.models.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {antigravityAuth.models.map((model) => (
-                      <span
-                        key={model}
-                        className="px-2 py-0.5 rounded-sm bg-sunken border border-border text-[10px] font-mono text-ink-secondary"
-                      >
-                        {model}
-                      </span>
-                    ))}
-                  </div>
+                  <p className="font-mono text-meta text-ink-muted break-words">
+                    Models: {antigravityAuth.models.join(" · ")}
+                  </p>
                 )}
               </div>
 
               <button
                 type="button"
                 onClick={finishGoogleSignIn}
-                className={`w-full h-9 px-4 rounded-md bg-primary hover:bg-primary/90 focus-visible:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer ${BUTTON_MOTION_CLASS}`}
+                className={`w-full ${PRIMARY_BUTTON_CLASS}`}
               >
                 Done
               </button>
@@ -332,45 +332,38 @@ export function AuthModal() {
           ) : !showInputView ? (
             /* Pixel 7 Pro Loopback (mode === "auto") */
             <div key={authPhase} className="ui-enter-fade space-y-4">
-              <div className="flex flex-col items-center text-center pt-2 pb-1 space-y-3.5">
-                {/* Compositor-rotated indeterminate progress ring */}
-                <RingProgress
-                  value={null}
-                  size={56}
-                  strokeWidth={2}
-                  tone="accent"
-                >
-                  <div className="w-11 h-11 rounded-full bg-sunken border border-border-bright flex items-center justify-center">
-                    <GoogleMark className="w-5 h-5" />
-                  </div>
-                </RingProgress>
-
-                <div className="space-y-1.5 max-w-sm">
-                  <h3 className="text-sm font-semibold text-ink">
-                    {authModalBusy
-                      ? "Opening Google Sign-In on your Pixel 7 Pro..."
-                      : "Google Sign-In opened on your Pixel 7 Pro"}
-                  </h3>
-                  <p className="text-xs text-ink-secondary leading-relaxed">
-                    Tap your Google account on the phone — this window will sign
-                    in and close automatically.
-                  </p>
-                </div>
-
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sunken border border-accent/40 text-[11px] font-mono text-ink">
-                  <span
-                    aria-hidden="true"
-                    className="w-1.5 h-1.5 rounded-full bg-accent motion-safe:animate-status-pulse"
-                  />
-                  <span>
-                    {antigravityAuth.callback_port > 0
-                      ? `Waiting for phone sign-in · :${antigravityAuth.callback_port}`
-                      : "Waiting for phone sign-in..."}
-                  </span>
-                </div>
+              <div className="space-y-1.5 text-left">
+                <h3 className="text-section text-ink">
+                  {authModalBusy
+                    ? "Opening Google Sign-In on your Pixel 7 Pro..."
+                    : "Choose an account on your phone"}
+                </h3>
+                <p className="text-reading text-ink-secondary max-w-[68ch]">
+                  Google Sign-In opened on your Pixel 7 Pro. Tap your Google
+                  account on the phone — this window will sign in and close
+                  automatically.
+                </p>
               </div>
 
-              <div className="pt-3 border-t border-border-subtle space-y-2.5">
+              <div
+                role="status"
+                className="flex items-center gap-2 border-y border-border py-2.5 font-mono text-meta text-ink"
+              >
+                {authModalBusy ? (
+                  <Spinner size="xs" data-icon="inline-start" />
+                ) : (
+                  <span aria-hidden="true" className="text-ink-secondary">
+                    □
+                  </span>
+                )}
+                <span>
+                  {antigravityAuth.callback_port > 0
+                    ? `Waiting for phone sign-in · :${antigravityAuth.callback_port}`
+                    : "Waiting for phone sign-in..."}
+                </span>
+              </div>
+
+              <div className="space-y-2">
                 <button
                   type="button"
                   disabled={authModalBusy}
@@ -379,9 +372,7 @@ export function AuthModal() {
                     setPasteFallback(false);
                     void startGoogleCodeLogin();
                   }}
-                  className={`w-full h-9 px-3.5 rounded-md bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover disabled:cursor-not-allowed border border-border hover:border-border-bright focus-visible:border-border-bright inline-flex items-center justify-between gap-2 text-left text-xs font-medium text-ink cursor-pointer ${
-                    authModalBusy ? "disabled:opacity-75" : "disabled:opacity-45"
-                  } ${BUTTON_MOTION_CLASS}`}
+                  className={`w-full justify-between ${SECONDARY_BUTTON_CLASS}`}
                 >
                   <span className="inline-flex items-center gap-2 min-w-0">
                     {authModalBusy && (
@@ -390,12 +381,15 @@ export function AuthModal() {
                     <span className="truncate">
                       {authModalBusy
                         ? "Starting browser sign-in..."
-                        : "Switch to Remote Browser Code Flow →"}
+                        : "Switch to Remote Browser Code Flow"}
                     </span>
+                  </span>
+                  <span aria-hidden="true" className="font-mono text-meta text-ink-muted shrink-0">
+                    →
                   </span>
                 </button>
 
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
                     disabled={authModalBusy}
@@ -403,11 +397,7 @@ export function AuthModal() {
                     onClick={() => {
                       void startOneClickGoogleLogin();
                     }}
-                    className={`inline-flex items-center gap-1.5 text-[11px] text-ink-secondary hover:text-ink focus-visible:text-ink disabled:cursor-not-allowed py-1 rounded-sm cursor-pointer ${
-                      authModalBusy
-                        ? "disabled:opacity-75"
-                        : "disabled:opacity-45"
-                    } ${BUTTON_MOTION_CLASS}`}
+                    className={TEXT_ACTION_CLASS}
                   >
                     {authModalBusy && (
                       <Spinner size="xs" data-icon="inline-start" />
@@ -417,7 +407,7 @@ export function AuthModal() {
                   <button
                     type="button"
                     onClick={() => setPasteFallback(true)}
-                    className={`text-[11px] text-ink-muted hover:text-ink focus-visible:text-ink py-1 rounded-sm cursor-pointer ${BUTTON_MOTION_CLASS}`}
+                    className={TEXT_ACTION_CLASS}
                   >
                     Paste Callback URL Fallback
                   </button>
@@ -426,17 +416,17 @@ export function AuthModal() {
             </div>
           ) : (
             /* Remote Browser Code Flow OR Callback URL Fallback */
-            <div key={authPhase} className="ui-enter-fade space-y-3.5">
-              <div className="space-y-1">
+            <div key={authPhase} className="ui-enter-fade space-y-4">
+              <div className="space-y-1.5 text-left">
                 <h3
                   id="auth-code-heading"
-                  className="text-sm font-semibold text-ink"
+                  className="text-section text-ink"
                 >
                   {isCodeMode
                     ? "Paste Google authorization code"
                     : "Paste Callback URL Fallback"}
                 </h3>
-                <p className="text-xs text-ink-secondary leading-relaxed">
+                <p className="text-reading text-ink-secondary max-w-[68ch]">
                   {isCodeMode
                     ? "Complete sign-in in the browser tab that opened, then paste the code or callback URL below — it submits automatically."
                     : "Paste the http://localhost:... redirect URL from your browser address bar — it verifies automatically."}
@@ -444,7 +434,7 @@ export function AuthModal() {
               </div>
 
               {isCodeMode && antigravityAuth.auth_url && (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -454,31 +444,31 @@ export function AuthModal() {
                         "noopener,noreferrer",
                       );
                     }}
-                    className={`flex-1 h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-md bg-primary hover:bg-primary/90 focus-visible:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer ${BUTTON_MOTION_CLASS}`}
+                    className={`flex-1 ${SECONDARY_BUTTON_CLASS}`}
                   >
                     <span>Open Sign-In Here</span>
                     <ExternalLink
                       data-icon="inline-end"
                       aria-hidden="true"
-                      className="w-3.5 h-3.5 shrink-0"
+                      className="w-[18px] h-[18px] shrink-0"
                     />
                   </button>
                   <button
                     type="button"
                     onClick={handleCopyAuthUrl}
-                    className={`h-9 px-2.5 rounded-md bg-transparent hover:bg-surface-hover focus-visible:bg-surface-hover border border-border hover:border-border-bright focus-visible:border-border-bright text-ink text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${BUTTON_MOTION_CLASS}`}
+                    className={`${SECONDARY_BUTTON_CLASS} shrink-0`}
                   >
                     {copiedUrl ? (
                       <Check
                         data-icon="inline-start"
                         aria-hidden="true"
-                        className="ui-enter-fade w-3.5 h-3.5 text-success shrink-0"
+                        className="ui-enter-fade w-[18px] h-[18px] text-success shrink-0"
                       />
                     ) : (
                       <Copy
                         data-icon="inline-start"
                         aria-hidden="true"
-                        className="w-3.5 h-3.5 shrink-0"
+                        className="w-[18px] h-[18px] shrink-0"
                       />
                     )}
                     <span>Copy URL</span>
@@ -486,7 +476,7 @@ export function AuthModal() {
                 </div>
               )}
 
-              <div className="space-y-2">
+              <div className="space-y-3">
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <input
                     id="auth-code-input"
@@ -523,8 +513,8 @@ export function AuthModal() {
                       }
                     }}
                     placeholder="Paste code or http://localhost:... callback URL"
-                    className={`flex-1 min-w-0 h-9 bg-sunken border rounded-md px-3 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/35 disabled:opacity-50 disabled:cursor-not-allowed transition-[background-color,border-color,color] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none ${
-                      authModalError ? "border-error/60" : "border-border"
+                    className={`flex-1 min-w-0 min-h-11 bg-canvas border rounded-sm px-3 py-2 text-entry font-mono text-ink placeholder:text-ink-muted focus:border-accent disabled:bg-surface disabled:border-border disabled:text-ink-muted disabled:cursor-not-allowed ${PRESS_TRANSITION_CLASS} ${
+                      authModalError ? "border-error" : "border-input"
                     }`}
                   />
                   <button
@@ -534,9 +524,7 @@ export function AuthModal() {
                     onClick={() => {
                       void submitCode(codeInput);
                     }}
-                    className={`h-9 px-3.5 rounded-md bg-primary hover:bg-primary/90 focus-visible:bg-primary/90 disabled:cursor-not-allowed text-primary-foreground text-xs font-semibold cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0 ${
-                      submitting ? "disabled:opacity-75" : "disabled:opacity-45"
-                    } ${BUTTON_MOTION_CLASS}`}
+                    className={`${PRIMARY_BUTTON_CLASS} ${submitting ? "disabled:text-ink" : ""} shrink-0`}
                   >
                     {submitting && (
                       <Spinner size="sm" data-icon="inline-start" />
@@ -545,7 +533,7 @@ export function AuthModal() {
                   </button>
                 </div>
 
-                <div className="flex items-center justify-between text-[11px] text-ink-muted">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-meta text-ink-muted">
                   <span>Auto-submits on paste</span>
                   <button
                     type="button"
@@ -553,7 +541,7 @@ export function AuthModal() {
                       setPasteFallback(false);
                       void startOneClickGoogleLogin();
                     }}
-                    className={`text-ink-secondary hover:text-ink focus-visible:text-ink underline underline-offset-2 rounded-sm cursor-pointer ${BUTTON_MOTION_CLASS}`}
+                    className={`min-h-11 px-2 rounded-sm text-action text-accent underline underline-offset-2 hover:text-ink hover:bg-surface-hover active:bg-surface-active cursor-pointer ${PRESS_TRANSITION_CLASS}`}
                   >
                     ← Back to Pixel 7 Pro auto sign-in
                   </button>
@@ -566,16 +554,19 @@ export function AuthModal() {
             <div
               id="auth-modal-error"
               role="alert"
-              className="ui-enter-notice rounded-md bg-error/10 border border-error/35 px-3 py-2 text-[11px] font-mono text-error break-words"
+              className="ui-enter-notice flex items-start gap-2 border-y border-error py-2.5 font-mono text-meta text-error break-words"
             >
-              {authModalError}
+              <span aria-hidden="true" className="shrink-0">
+                ×
+              </span>
+              <span>{authModalError}</span>
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-border bg-surface flex items-center justify-between gap-3">
-          <span className="text-[11px] font-mono text-ink-muted truncate">
+        <div className="px-3 sm:px-4 py-3 border-t border-border bg-surface flex items-center justify-between gap-3 shrink-0">
+          <span className="font-mono text-meta text-ink-muted truncate">
             {antigravityAuth.version
               ? `agy ${antigravityAuth.version}`
               : "Google Antigravity OAuth"}
@@ -586,7 +577,7 @@ export function AuthModal() {
             onClick={() => {
               void cancelGoogleLogin();
             }}
-            className={`h-8 px-3 rounded-md bg-transparent hover:bg-surface-hover focus-visible:bg-surface-hover border border-border hover:border-border-bright focus-visible:border-border-bright text-xs font-medium text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer ${BUTTON_MOTION_CLASS}`}
+            className={SECONDARY_BUTTON_CLASS}
           >
             Cancel
           </button>
