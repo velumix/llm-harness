@@ -13,6 +13,12 @@ export PREFIX=/data/data/com.termux/files/usr
 export HOME=/data/data/com.termux/files/home
 export PATH=$PREFIX/bin:$HOME/.local/bin:$PATH
 export LD_LIBRARY_PATH=$PREFIX/lib
+# Go binaries (agy, and the daemon's tsnet) default to Android's netd DNS
+# resolver, which SELinux denies in the magisk->su drop context
+# ("lookup ...: no such host"). Force the pure Go resolver instead; with
+# the harness-dns Magisk module providing /etc/resolv.conf (8.8.8.8),
+# resolution works via direct UDP from the daemon uid context.
+export GODEBUG=netdns=go
 
 STATE_DIR="$HOME/.local/state/harness-daemon"
 LOG_FILE="$STATE_DIR/daemon.log"
@@ -63,7 +69,10 @@ while true; do
   # (SELinux app-data categories). su handles the uid+context switch
   # the way Termux:Boot launches always did.
   if [ -n "$HARNESS_RUN_UID" ]; then
-    su "$HARNESS_RUN_UID" -c "exec $HOME/harness/harness-daemon" >> "$LOG_FILE" 2>&1
+    # Magisk su resets HOME to /data for the target uid; restore the Termux
+    # home so the daemon and its children (agy credential lookup, shell
+    # provider ~ expansion) resolve paths against the real home.
+    su "$HARNESS_RUN_UID" -c "HOME=$HOME exec $HOME/harness/harness-daemon" >> "$LOG_FILE" 2>&1
   else
     "$HOME/harness/harness-daemon" >> "$LOG_FILE" 2>&1
   fi

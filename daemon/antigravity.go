@@ -164,7 +164,15 @@ func (m *AntigravityAuthManager) FetchModels(ctx context.Context) []string {
 	var models []string
 	for _, line := range strings.Split(cleanAgyOutput(string(mOut)), "\n") {
 		t := strings.TrimSpace(line)
-		if t != "" && !strings.HasPrefix(t, "Available") && !strings.HasPrefix(t, "---") {
+		// `agy models` prints a "Fetching available models..." header and
+		// "<id>\t<Label>" rows; keep only the model id per row.
+		if t == "" || strings.HasPrefix(t, "Available") || strings.HasPrefix(t, "Fetching") || strings.HasPrefix(t, "---") {
+			continue
+		}
+		if id, _, found := strings.Cut(t, "\t"); found {
+			t = strings.TrimSpace(id)
+		}
+		if t != "" {
 			models = append(models, t)
 		}
 	}

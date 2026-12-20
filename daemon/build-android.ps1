@@ -43,7 +43,10 @@ HOME_DIR=/data/data/com.termux/files/home
 # Kill first: mv over a running executable fails ETXTBSY. The loop's
 # 3s restart delay is the window to swap the binary into.
 pkill -x harness-daemon || true
-sleep 1
+# Poll until the old pid is gone (graceful shutdown can exceed 1s) but swap
+# before the loop's 3s restart fires.
+i=0
+while pidof harness-daemon >/dev/null 2>&1 && [ $i -lt 12 ]; do sleep 0.2; i=$((i+1)); done
 mv /data/local/tmp/harness-daemon.new "$HOME_DIR/harness/harness-daemon"
 chmod 755 "$HOME_DIR/harness/harness-daemon"
 sleep 8
