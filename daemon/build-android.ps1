@@ -1,6 +1,5 @@
 param(
-    [switch]$Deploy,
-    [string]$SshHost = "pixel-lan"
+    [switch]$Deploy
 )
 
 $ErrorActionPreference = "Stop"
@@ -27,22 +26,60 @@ try {
 }
 
 if ($Deploy) {
-    scp -o BatchMode=yes (Join-Path $daemonDir "harness-daemon") "${SshHost}:~/harness-daemon.new"
+    # Root-service deploy: the daemon runs as uid 0 under the Magisk
+    # service.d loop (/data/adb/harness/harness-loop.sh), not the old
+    # Termux supervisor (retired) or Termux:Boot. Push the new binary,
+    # atomically replace it (mv over a running binary is safe: the old
+    # inode lives until exit), then kill the daemon - the loop
+    # restarts it within 3s.
+    $bin = Join-Path $daemonDir "harness-daemon"
+    adb push $bin /data/local/tmp/harness-daemon.new
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    $restart = @'
-for p in $(ps -ef | awk '/harness-supervisor\.sh|\/harness\/harness-daemon/ && !/awk/ {print $2}'); do
-  kill -9 "$p" 2>/dev/null || true
-done
+    $deployScript = @'
+HOME_DIR=/data/data/com.termux/files/home
+# Keep the previous binary for rollback: cp it to .prev before swap.
+# Rollback: mv harness-daemon.prev harness-daemon && pkill -x harness-daemon
+[ -f "$HOME_DIR/harness/harness-daemon" ] && cp "$HOME_DIR/harness/harness-daemon" "$HOME_DIR/harness/harness-daemon.prev"
+# Kill first: mv over a running executable fails ETXTBSY. The loop's
+# 3s restart delay is the window to swap the binary into.
+pkill -x harness-daemon || true
 sleep 1
-mv "$HOME/harness-daemon.new" "$HOME/harness/harness-daemon"
-chmod 755 "$HOME/harness/harness-daemon"
-rm -f "$HOME/.local/state/harness-daemon/supervisor.pid"
-: > "$HOME/.local/state/harness-daemon/daemon.log"
-"$HOME/.termux/boot/start-harness.sh"
-sleep 4
-harness-ctl status
+mv /data/local/tmp/harness-daemon.new "$HOME_DIR/harness/harness-daemon"
+chmod 755 "$HOME_DIR/harness/harness-daemon"
+sleep 8
+tail -n 5 "$HOME_DIR/.local/state/harness-daemon/daemon.log"
+ps -A -o PID,PPID,USER,ARGS | grep harness-daemon | grep -v grep
 '@
-    $b64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($restart.Replace("`r`n", "`n")))
-    ssh -o BatchMode=yes $SshHost "echo '$b64' | base64 -d | bash -s"
+    $deployFile = Join-Path $env:TEMP "harness-deploy.sh"
+    Set-Content -Path $deployFile -Value ($deployScript.Replace("`r`n", "`n")) -NoNewline
+    adb push $deployFile /data/local/tmp/harness-deploy.sh
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    adb exec-out su -c sh /data/local/tmp/harness-deploy.sh
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    # Off-phone snapshot (DB + tsnet identity + env) so a lost/corrupt
+    # phone state is recoverable. Live-copied while the daemon runs;
+    # SQLite WAL files are included so recent commits are not lost.
+    $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+    $backupDir = Join-Path (Split-Path $daemonDir -Parent) "backups\phone\$stamp"
+    New-Item -ItemType Directory -Force $backupDir | Out-Null
+    $backupScript = @'
+HOME_DIR=/data/data/com.termux/files/home
+STAGE=/data/local/tmp/harness-backup-stage
+rm -rf "$STAGE"; mkdir -p "$STAGE"
+cp "$HOME_DIR/harness/harness.db" "$STAGE/" 2>/dev/null
+cp "$HOME_DIR/harness/harness.db-wal" "$STAGE/" 2>/dev/null
+cp "$HOME_DIR/harness/harness.db-shm" "$STAGE/" 2>/dev/null
+cp -r "$HOME_DIR/harness/tsnet-state" "$STAGE/" 2>/dev/null
+cp "$HOME_DIR/.config/harness-daemon/env" "$STAGE/harness-env" 2>/dev/null
+tar -czf /data/local/tmp/harness-backup.tar.gz -C "$STAGE" .
+rm -rf "$STAGE"
+'@
+    $backupFile = Join-Path $env:TEMP "harness-backup.sh"
+    Set-Content -Path $backupFile -Value ($backupScript.Replace("`r`n", "`n")) -NoNewline
+    adb push $backupFile /data/local/tmp/harness-backup.sh | Out-Null
+    adb exec-out su -c sh /data/local/tmp/harness-backup.sh
+    adb pull /data/local/tmp/harness-backup.tar.gz (Join-Path $backupDir "harness-backup.tar.gz")
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    Write-Host "Backup snapshot: $backupDir\harness-backup.tar.gz"
 }

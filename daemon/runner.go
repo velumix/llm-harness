@@ -12,11 +12,43 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
+
+// nobodyUID/GID is the fail-closed identity used for child processes
+// when the daemon runs as root but HARNESS_RUN_UID is unset/invalid:
+// user-supplied shell/plugin code must never execute as uid 0 just
+// because the daemon does (e.g. the Magisk root service on the phone).
+const (
+	nobodyUID = 65534
+	nobodyGID = 65534
+)
+
+// resolveRunIdentity decides which uid/gid child processes should run
+// under. Non-root daemons keep their own identity (ok=false). A root
+// daemon drops children to HARNESS_RUN_UID/HARNESS_RUN_GID when set
+// (on the phone: the Termux app uid, so runs keep access to the Termux
+// home), otherwise to nobody.
+func resolveRunIdentity(euid int, uidEnv, gidEnv string) (uid, gid int, ok bool) {
+	if euid != 0 {
+		return 0, 0, false
+	}
+	uid, err := strconv.Atoi(strings.TrimSpace(uidEnv))
+	if err != nil || uid <= 0 {
+		uid = nobodyUID
+	}
+	gid = uid
+	if v, err := strconv.Atoi(strings.TrimSpace(gidEnv)); err == nil && v > 0 {
+		gid = v
+	}
+	if uid == nobodyUID && strings.TrimSpace(gidEnv) == "" {
+		gid = nobodyGID
+	}
+	return uid, gid, true
+}
 
 func (a *App) executeRun(ctx context.Context, run Run) {
 	defer a.unregisterActive(run.ID)
@@ -146,7 +178,7 @@ func (a *App) runShellCommand(ctx context.Context, runID, cmdStr string, outBuf 
 
 	cmd := exec.Command(shell, "-c", cmdStr)
 	// Put child in its own process group so cancelling kills pipelines (e.g. sleep/subshells) cleanly.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	prepareChild(cmd)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -165,7 +197,7 @@ func (a *App) runShellCommand(ctx context.Context, runID, cmdStr string, outBuf 
 		select {
 		case <-runCtx.Done():
 			if cmd.Process != nil {
-				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				killProcessGroup(cmd.Process)
 			}
 		case <-doneWatch:
 		}

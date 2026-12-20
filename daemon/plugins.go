@@ -14,7 +14,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -302,7 +301,7 @@ func (a *App) runPythonPlugin(
 
 	cmd := exec.Command(pyBin, "-u", entryPath)
 	cmd.Dir = pDir
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	prepareChild(cmd)
 	cmd.Stdin = bytes.NewReader(stdinBytes)
 	cmd.Env = append(os.Environ(),
 		"PYTHONUNBUFFERED=1",
@@ -328,7 +327,7 @@ func (a *App) runPythonPlugin(
 		select {
 		case <-runCtx.Done():
 			if cmd.Process != nil {
-				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				killProcessGroup(cmd.Process)
 			}
 		case <-doneWatch:
 		}

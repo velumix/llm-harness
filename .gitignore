@@ -5,3 +5,6 @@ daemon/tsnet-state/
 # Portal build artifacts
 portal/node_modules/
 portal/dist/
+
+# Off-phone snapshots from build-android.ps1 -Deploy (DB + tsnet identity)
+backups/

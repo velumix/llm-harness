@@ -1,16 +1,29 @@
 import { AlertTriangle, RotateCcw, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityRail } from "./components/ActivityRail";
-import { AuthModal } from "./components/AuthModal";
-import { CommandPalette } from "./components/CommandPalette";
 import { JobSidebar } from "./components/JobSidebar";
-import { PluginsPane } from "./components/PluginsPane";
 import { ScratchpadPane } from "./components/ScratchpadPane";
-import { SettingsDrawer } from "./components/SettingsDrawer";
-import { TelemetryPane } from "./components/TelemetryPane";
 import { TerminalPane } from "./components/TerminalPane";
 import { TopBar } from "./components/TopBar";
 import { useApp } from "./store";
+
+// Heavy panes/overlays load as separate chunks so first paint on the
+// phone pays only for the mission-control shell (scratchpad+terminal).
+const AuthModal = lazy(() =>
+  import("./components/AuthModal").then((m) => ({ default: m.AuthModal })),
+);
+const CommandPalette = lazy(() =>
+  import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })),
+);
+const PluginsPane = lazy(() =>
+  import("./components/PluginsPane").then((m) => ({ default: m.PluginsPane })),
+);
+const SettingsDrawer = lazy(() =>
+  import("./components/SettingsDrawer").then((m) => ({ default: m.SettingsDrawer })),
+);
+const TelemetryPane = lazy(() =>
+  import("./components/TelemetryPane").then((m) => ({ default: m.TelemetryPane })),
+);
 
 const DEFAULT_TERMINAL_PX = 270;
 const MOBILE_TERMINAL_PX = 180;
@@ -266,14 +279,28 @@ export function App() {
 
           {view === "scratchpad_only" && <ScratchpadPane />}
           {view === "terminal_only" && <TerminalPane />}
-          {view === "plugins" && <PluginsPane />}
-          {view === "telemetry" && <TelemetryPane />}
+          {view === "plugins" && (
+            <Suspense fallback={null}>
+              <PluginsPane />
+            </Suspense>
+          )}
+          {view === "telemetry" && (
+            <Suspense fallback={null}>
+              <TelemetryPane />
+            </Suspense>
+          )}
         </main>
       </div>
 
-      <SettingsDrawer />
-      <AuthModal />
-      <CommandPalette />
+      <Suspense fallback={null}>
+        <SettingsDrawer />
+      </Suspense>
+      <Suspense fallback={null}>
+        <AuthModal />
+      </Suspense>
+      <Suspense fallback={null}>
+        <CommandPalette />
+      </Suspense>
 
       {toast && !toastDismissed && (
         <div

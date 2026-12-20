@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -164,7 +163,7 @@ func (m *AntigravityAuthManager) cancelPendingLocked() {
 			_ = m.pending.stdin.Close()
 		}
 		if m.pending.cmd != nil && m.pending.cmd.Process != nil {
-			_ = syscall.Kill(-m.pending.cmd.Process.Pid, syscall.SIGKILL)
+			killProcessGroup(m.pending.cmd.Process)
 		}
 		m.pending = nil
 	}
@@ -257,7 +256,7 @@ func (m *AntigravityAuthManager) StartLogin(mode string) (AntigravityAuthStatus,
 		cmd = exec.CommandContext(loginCtx, bin, "login")
 		cmd.Env = buildAutoLoginEnv()
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	prepareChild(cmd)
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -353,7 +352,7 @@ func (m *AntigravityAuthManager) StartLogin(mode string) (AntigravityAuthStatus,
 	case <-time.After(15 * time.Second):
 		cancel()
 		if cmd.Process != nil {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			killProcessGroup(cmd.Process)
 		}
 		p.outMu.Lock()
 		msg := cleanAgyOutput(p.output.String())
@@ -508,7 +507,7 @@ func streamAntigravity(
 	}
 
 	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	prepareChild(cmd)
 	if home, err := os.UserHomeDir(); err == nil {
 		cmd.Dir = home
 	}
@@ -531,7 +530,7 @@ func streamAntigravity(
 		select {
 		case <-ctx.Done():
 			if cmd.Process != nil {
-				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				killProcessGroup(cmd.Process)
 			}
 		case <-doneWatch:
 		}
