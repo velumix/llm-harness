@@ -397,7 +397,7 @@ export function ScratchpadPane() {
                 {submitting ? (
                   <Loader2
                     data-icon="inline-start"
-                    className="w-3 h-3 animate-spin"
+                    className="w-3 h-3 animate-spin motion-reduce:animate-none"
                   />
                 ) : (
                   <Play

@@ -423,7 +423,7 @@ export function TerminalPane() {
           {executing ? (
             <Loader2
               data-icon="inline-start"
-              className="w-2.5 h-2.5 animate-spin"
+              className="w-2.5 h-2.5 animate-spin motion-reduce:animate-none"
             />
           ) : (
             <Play data-icon="inline-start" className="w-2.5 h-2.5 fill-current" />

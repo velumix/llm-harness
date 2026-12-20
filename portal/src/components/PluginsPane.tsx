@@ -165,7 +165,7 @@ function DeletePluginDialog({
             {busy ? (
               <Loader2
                 data-icon="inline-start"
-                className="w-3.5 h-3.5 animate-spin"
+                className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none"
               />
             ) : (
               <Trash2 data-icon="inline-start" className="w-3.5 h-3.5" />
@@ -516,7 +516,7 @@ export function PluginsPane() {
               className="p-1 rounded-sm bg-surface-raised hover:bg-surface-hover disabled:opacity-50 border border-border hover:border-border-bright text-ink-secondary hover:text-ink cursor-pointer transition-colors"
             >
               <RefreshCw
-                className={`w-3 h-3 ${refreshingCatalog ? "animate-spin" : ""}`}
+                className={`w-3 h-3 ${refreshingCatalog ? "animate-spin motion-reduce:animate-none" : ""}`}
               />
             </button>
             <button
@@ -956,7 +956,7 @@ export function PluginsPane() {
                     {runningPlugin ? (
                       <Loader2
                         data-icon="inline-start"
-                        className="w-3.5 h-3.5 animate-spin"
+                        className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none"
                       />
                     ) : (
                       <Play
@@ -1186,7 +1186,7 @@ export function PluginsPane() {
                   {edBusy ? (
                     <Loader2
                       data-icon="inline-start"
-                      className="w-3.5 h-3.5 animate-spin"
+                      className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none"
                     />
                   ) : (
                     <Save data-icon="inline-start" className="w-3.5 h-3.5" />

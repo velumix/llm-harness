@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Eye,
   EyeOff,
   Loader2,
@@ -120,8 +121,11 @@ export function SettingsDrawer() {
   );
   const [authBusy, setAuthBusy] = useState(false);
   const [authErr, setAuthErr] = useState<string | null>(null);
+  const [confirmSignOutOpen, setConfirmSignOutOpen] = useState(false);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const confirmDialogRef = useRef<HTMLDivElement | null>(null);
+  const confirmSignOutBtnRef = useRef<HTMLButtonElement | null>(null);
   const tabRefs = useRef<Record<SettingsTab, HTMLButtonElement | null>>({
     defaults: null,
     auth: null,
@@ -147,6 +151,7 @@ export function SettingsDrawer() {
     setShowOpenai(false);
     setShowGemini(false);
     setAuthErr(null);
+    setConfirmSignOutOpen(false);
     setStatusMsg("API keys are saved exclusively in your Pixel 7 Pro SQLite DB.");
   }, [settingsOpen, baseUrl, settings]);
 
@@ -178,6 +183,31 @@ export function SettingsDrawer() {
     };
   }, [settingsOpen]);
 
+  // Confirm sign-out dialog Escape capture & focus restore
+  useEffect(() => {
+    if (!confirmSignOutOpen) return;
+    const prevActive =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    confirmSignOutBtnRef.current?.focus();
+
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape" && !authBusy) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        setConfirmSignOutOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      if (prevActive && prevActive.isConnected) {
+        prevActive.focus();
+      }
+    };
+  }, [authBusy, confirmSignOutOpen]);
+
   if (!settingsOpen) return null;
 
   const handleApplyUrl = () => {
@@ -191,9 +221,11 @@ export function SettingsDrawer() {
     try {
       const st = await api.logoutAntigravity(baseUrl);
       setAntigravityAuth(st);
+      setConfirmSignOutOpen(false);
       notify("Signed out of Google Antigravity");
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      setConfirmSignOutOpen(false);
       setAuthErr(msg);
       notify(`Sign-out failed: ${msg}`);
     } finally {
@@ -587,7 +619,7 @@ export function SettingsDrawer() {
                         disabled={authBusy}
                         aria-busy={authBusy || undefined}
                         onClick={() => {
-                          void handleLogoutAntigravity();
+                          setConfirmSignOutOpen(true);
                         }}
                         className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-destructive/10 hover:bg-destructive/20 disabled:opacity-50 disabled:cursor-not-allowed border border-destructive/35 text-destructive text-[11px] font-medium cursor-pointer transition-colors shrink-0"
                       >
@@ -595,7 +627,7 @@ export function SettingsDrawer() {
                           <Loader2
                             data-icon="inline-start"
                             aria-hidden="true"
-                            className="w-3 h-3 animate-spin shrink-0"
+                            className="w-3 h-3 animate-spin motion-reduce:animate-none shrink-0"
                           />
                         )}
                         <span>{authBusy ? "Signing out..." : "Sign Out"}</span>
@@ -792,7 +824,7 @@ export function SettingsDrawer() {
               <Loader2
                 data-icon="inline-start"
                 aria-hidden="true"
-                className="w-3.5 h-3.5 animate-spin shrink-0"
+                className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none shrink-0"
               />
             ) : (
               <Save
@@ -805,6 +837,82 @@ export function SettingsDrawer() {
           </button>
         </div>
       </div>
+
+      {confirmSignOutOpen && (
+        <div
+          className="fixed inset-0 z-[60] bg-canvas/80 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={(ev) => {
+            ev.stopPropagation();
+            if (ev.target === ev.currentTarget && !authBusy) {
+              setConfirmSignOutOpen(false);
+            }
+          }}
+        >
+          <div
+            ref={confirmDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-signout-title"
+            aria-describedby="confirm-signout-desc"
+            tabIndex={-1}
+            onKeyDown={(ev) => trapFocusKeyDown(ev, confirmDialogRef.current)}
+            onClick={(ev) => ev.stopPropagation()}
+            className="w-full max-w-md rounded-lg bg-surface-raised border border-border shadow-2xl overflow-hidden focus:outline-none"
+          >
+            <div className="px-5 py-4 border-b border-border-subtle flex items-start gap-3">
+              <div className="w-8 h-8 rounded-md bg-destructive/10 border border-destructive/30 flex items-center justify-center text-destructive shrink-0 mt-0.5">
+                <AlertTriangle aria-hidden="true" className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <h3
+                  id="confirm-signout-title"
+                  className="label-display text-sm font-medium text-ink"
+                >
+                  Sign out of Google Antigravity?
+                </h3>
+                <p
+                  id="confirm-signout-desc"
+                  className="text-xs text-ink-secondary leading-relaxed"
+                >
+                  This disconnects Google Antigravity OAuth on your Pixel 7 Pro.
+                  You will need to sign in again to run Antigravity models.
+                </p>
+              </div>
+            </div>
+
+            <div className="px-5 py-3 bg-surface/60 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={() => setConfirmSignOutOpen(false)}
+                className="px-3 py-1.5 rounded-md bg-surface-raised hover:bg-surface-hover disabled:opacity-50 border border-border hover:border-border-bright text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                ref={confirmSignOutBtnRef}
+                type="button"
+                data-confirm="true"
+                disabled={authBusy}
+                aria-busy={authBusy || undefined}
+                onClick={() => {
+                  void handleLogoutAntigravity();
+                }}
+                className="px-3.5 py-1.5 rounded-md bg-destructive hover:bg-destructive/90 disabled:opacity-50 text-destructive-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                {authBusy && (
+                  <Loader2
+                    data-icon="inline-start"
+                    aria-hidden="true"
+                    className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none"
+                  />
+                )}
+                <span>{authBusy ? "Signing out..." : "Sign Out"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>,
     document.body,
   );

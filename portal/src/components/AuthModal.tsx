@@ -325,7 +325,7 @@ export function AuthModal() {
                 <div className="relative w-14 h-14 flex items-center justify-center">
                   <span
                     aria-hidden="true"
-                    className="absolute inset-0 rounded-full border border-accent/40 animate-pulse"
+                    className="absolute inset-0 rounded-full border border-accent/40 motion-safe:animate-pulse"
                   />
                   <div className="relative w-11 h-11 rounded-full bg-sunken border border-border-bright flex items-center justify-center">
                     <GoogleMark className="w-5 h-5" />
@@ -347,7 +347,7 @@ export function AuthModal() {
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sunken border border-accent/40 text-[11px] font-mono text-ink">
                   <span
                     aria-hidden="true"
-                    className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse"
+                    className="w-1.5 h-1.5 rounded-full bg-accent motion-safe:animate-pulse"
                   />
                   <span>
                     {antigravityAuth.callback_port > 0
@@ -373,7 +373,7 @@ export function AuthModal() {
                       <Loader2
                         data-icon="inline-start"
                         aria-hidden="true"
-                        className="w-3.5 h-3.5 animate-spin shrink-0"
+                        className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none shrink-0"
                       />
                     )}
                     <span className="truncate">
@@ -398,7 +398,7 @@ export function AuthModal() {
                       <Loader2
                         data-icon="inline-start"
                         aria-hidden="true"
-                        className="w-3 h-3 animate-spin shrink-0"
+                        className="w-3 h-3 animate-spin motion-reduce:animate-none shrink-0"
                       />
                     )}
                     <span>↻ Re-open on Phone</span>
@@ -529,7 +529,7 @@ export function AuthModal() {
                       <Loader2
                         data-icon="inline-start"
                         aria-hidden="true"
-                        className="w-3.5 h-3.5 animate-spin shrink-0"
+                        className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none shrink-0"
                       />
                     )}
                     <span>{submitting ? "Verifying..." : "Verify"}</span>

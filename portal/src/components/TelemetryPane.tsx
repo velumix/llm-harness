@@ -268,7 +268,7 @@ export function TelemetryPane() {
             {refreshing ? (
               <Loader2
                 data-icon="inline-start"
-                className="w-3.5 h-3.5 animate-spin"
+                className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none"
               />
             ) : (
               <RefreshCw data-icon="inline-start" className="w-3.5 h-3.5" />
