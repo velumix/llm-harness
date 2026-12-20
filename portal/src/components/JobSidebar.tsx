@@ -6,7 +6,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { useApp } from "../store";
 import { formatDuration, shortTime, type Run, type StatusFilter } from "../types";
@@ -55,7 +55,8 @@ export function JobSidebar() {
     sidebarOpen,
     setSidebarOpen,
     runs,
-    health,
+    initialRunsPending,
+    runsErr,
     healthErr,
     refreshRuns,
     searchQuery,
@@ -73,13 +74,6 @@ export function JobSidebar() {
 
   const [refreshing, setRefreshing] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [hasReceivedRuns, setHasReceivedRuns] = useState(false);
-
-  useEffect(() => {
-    if (runs.length > 0) {
-      setHasReceivedRuns(true);
-    }
-  }, [runs.length]);
 
   const filterCounts = useMemo(() => {
     let active = 0;
@@ -137,18 +131,18 @@ export function JobSidebar() {
   if (!sidebarOpen) return null;
 
   const hasFiltersActive = statusFilter !== "all" || searchQuery.trim().length > 0;
+  const loadError = healthErr || runsErr;
   const isInitialLoading =
-    !hasReceivedRuns &&
+    initialRunsPending &&
     runs.length === 0 &&
-    !healthErr &&
-    !searchQuery.trim() &&
-    (!health || (health.run_count ?? 0) > 0);
+    !loadError &&
+    !searchQuery.trim();
   const showSkeletons = isInitialLoading || (refreshing && runs.length === 0);
   const showLoadError =
     !showSkeletons &&
     filteredRuns.length === 0 &&
     runs.length === 0 &&
-    Boolean(healthErr);
+    Boolean(loadError);
 
   const summaryText =
     filterCounts.failed > 0
@@ -357,7 +351,7 @@ export function JobSidebar() {
               <div className="min-w-0 space-y-1">
                 <p className="text-action text-ink">Could not load runs</p>
                 <p className="font-mono text-meta text-error break-words">
-                  {healthErr}
+                  {loadError}
                 </p>
               </div>
             </div>

@@ -1223,13 +1223,17 @@ describe("ScratchpadPane", () => {
     expect(pad.getByText("Phone Sysinfo")).toBeVisible();
     expect(pad.getByText("Storage & Memory")).toBeVisible();
 
-    // 2. Refresh failure while health is OK -> surfaces Retry alert instead of blank success.
+    // 2. Refresh failure while health is OK -> surfaces Retry alert in both Scratchpad and JobSidebar instead of blank success.
     fireEvent.click(screen.getByRole("button", { name: "Refresh runs" }));
     const errAlert = await pad.findByRole("alert");
     expect(errAlert).toHaveTextContent(/runs query failed/i);
+    const sidebar = within(screen.getByLabelText("Job Queue Sidebar"));
+    const sidebarAlert = sidebar.getByRole("alert");
+    expect(sidebarAlert).toHaveTextContent(/runs query failed/i);
     fireEvent.click(within(errAlert).getByRole("button", { name: "Retry" }));
     await waitFor(() => {
       expect(pad.queryByRole("alert")).toBeNull();
+      expect(sidebar.queryByRole("alert")).toBeNull();
     });
   });
 
