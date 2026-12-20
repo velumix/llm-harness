@@ -24,7 +24,7 @@ import { ProgressBar, Skeleton, Spinner } from "./ui/motion";
 const PLUGIN_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 
 const BTN_MOTION =
-  "transition-[background-color,border-color,color,opacity,transform] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none motion-safe:active:scale-[0.98] disabled:active:scale-100";
+  "transition-[background-color,border-color,color,opacity,transform,scale] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none motion-safe:active:scale-[0.98] disabled:active:scale-100";
 
 const NEW_PLUGIN_TEMPLATE = `import json, sys
 
@@ -624,7 +624,7 @@ export function PluginsPane() {
                     type="button"
                     aria-label="Clear plugin filter"
                     onClick={() => setCatalogFilter("")}
-                    className="absolute right-2 text-ink-muted hover:text-ink cursor-pointer"
+                    className={`absolute right-2 rounded-sm text-ink-muted hover:text-ink focus-visible:text-ink cursor-pointer ${BTN_MOTION}`}
                   >
                     <X className="w-3 h-3" />
                   </button>

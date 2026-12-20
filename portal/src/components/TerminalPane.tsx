@@ -23,7 +23,7 @@ const STREAM_FILTERS: { id: StreamFilter; label: string }[] = [
 ];
 
 const BTN_MOTION =
-  "transition-[background-color,border-color,color,opacity,transform] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none motion-safe:active:scale-[0.98] disabled:active:scale-100";
+  "transition-[background-color,border-color,color,opacity,transform,scale] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none motion-safe:active:scale-[0.98] disabled:active:scale-100";
 
 export function TerminalPane() {
   const {

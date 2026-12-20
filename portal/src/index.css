@@ -285,8 +285,10 @@
     background-color: var(--border-default);
     border-radius: 9999px;
   }
-  *::-webkit-scrollbar-thumb:hover {
-    background-color: var(--border-bright);
+  @media (hover: hover) {
+    *::-webkit-scrollbar-thumb:hover {
+      background-color: var(--border-bright);
+    }
   }
 }
 
@@ -662,10 +664,17 @@
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
-.md-prose .md-copy-btn:hover {
+.md-prose .md-copy-btn:focus-visible {
   background: var(--surface-hover);
   border-color: var(--brand-accent-base);
   color: var(--text-primary);
+}
+@media (hover: hover) {
+  .md-prose .md-copy-btn:hover {
+    background: var(--surface-hover);
+    border-color: var(--brand-accent-base);
+    color: var(--text-primary);
+  }
 }
 .md-prose .md-code-block pre {
   margin: 0;
@@ -712,8 +721,13 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.md-prose a:hover {
+.md-prose a:focus-visible {
   color: var(--text-primary);
+}
+@media (hover: hover) {
+  .md-prose a:hover {
+    color: var(--text-primary);
+  }
 }
 .md-prose hr {
   border: 0;
