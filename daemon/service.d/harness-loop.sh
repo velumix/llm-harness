@@ -19,6 +19,14 @@ export LD_LIBRARY_PATH=$PREFIX/lib
 # the harness-dns Magisk module providing /etc/resolv.conf (8.8.8.8),
 # resolution works via direct UDP from the daemon uid context.
 export GODEBUG=netdns=go
+# The Muse CLI's held-path walker opens /tmp read-only; Android's /tmp is
+# 0771 shell-owned (no read for others), which fails EACCES and surfaces as
+# "Agent Definition filesystem source failed: SymlinkOrReparse". The loop
+# runs as root, so widen /tmp here. Also give Muse a TMPDIR it can stage
+# its shell-sandbox temp dirs in.
+chmod 1777 /tmp 2>/dev/null || true
+mkdir -p "$HOME/.local/share/muse/tmp" 2>/dev/null || true
+export TMPDIR="$HOME/.local/share/muse/tmp"
 
 STATE_DIR="$HOME/.local/state/harness-daemon"
 LOG_FILE="$STATE_DIR/daemon.log"
@@ -72,7 +80,7 @@ while true; do
     # Magisk su resets HOME to /data for the target uid; restore the Termux
     # home so the daemon and its children (agy credential lookup, shell
     # provider ~ expansion) resolve paths against the real home.
-    su "$HARNESS_RUN_UID" -c "HOME=$HOME exec $HOME/harness/harness-daemon" >> "$LOG_FILE" 2>&1
+    su "$HARNESS_RUN_UID" -c "HOME=$HOME PATH=$PATH exec $HOME/harness/harness-daemon" >> "$LOG_FILE" 2>&1
   else
     "$HOME/harness/harness-daemon" >> "$LOG_FILE" 2>&1
   fi

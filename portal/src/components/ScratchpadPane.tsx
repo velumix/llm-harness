@@ -65,6 +65,14 @@ const FALLBACK_MODELS: Record<string, string[]> = {
     "gemini-2.5-flash-lite",
     "gemini-2.0-flash",
   ],
+  muse: [
+    "muse-ember-1.1",
+    "muse-wonder-1.0",
+    "muse-wonder-full-1.0",
+    "muse-ember-1.0",
+    "muse-spark-1.3",
+    "muse-spark-1.2",
+  ],
   chatgpt: [
     "gpt-6.3-astra",
     "gpt-6.2-astra",
@@ -618,6 +626,9 @@ export function ScratchpadPane() {
                 >
                   <option value="antigravity" className="bg-surface text-ink">
                     Google Antigravity (OAuth)
+                  </option>
+                  <option value="muse" className="bg-surface text-ink">
+                    Muse
                   </option>
                   <option value="chatgpt" className="bg-surface text-ink">
                     ChatGPT (Codex)

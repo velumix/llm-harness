@@ -108,6 +108,10 @@ func (a *App) executeRun(ctx context.Context, run Run) {
 			} else {
 				runErr = streamOpenAI(ctx, cfg.OpenAIBaseURL, cfg.OpenAIKey, model, cfg.SystemPrompt, run.Prompt, emitToken)
 			}
+		case "muse":
+			runErr = streamMuse(ctx, model, run.Prompt, emitToken, func(stream, line string) {
+				a.emitLog(run.ID, stream, line)
+			})
 		case "chatgpt":
 			runErr = streamCodex(ctx, model, run.Prompt, emitToken, func(stream, line string) {
 				a.emitLog(run.ID, stream, line)
@@ -165,6 +169,11 @@ func defaultModelForProvider(provider, fallback string) string {
 			return fallback
 		}
 		return "gpt-6.3-astra"
+	case "muse":
+		if strings.HasPrefix(fallback, "muse-") {
+			return fallback
+		}
+		return "muse-ember-1.1"
 	case "echo":
 		return "local-echo"
 	default:

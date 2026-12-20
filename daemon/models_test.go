@@ -24,6 +24,7 @@ func TestResolveProviderModels(t *testing.T) {
 			"openai":    "gpt-4o-mini",
 			"gemini":    "gemini-2.5-flash",
 			"chatgpt":   "gpt-6.3-astra",
+			"muse":      "muse-ember-1.1",
 			"echo":      "local-echo",
 			"shell":     "termux-bash",
 		} {
