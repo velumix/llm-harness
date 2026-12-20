@@ -1,7 +1,41 @@
-import { CheckCircle2, Copy, ExternalLink, X } from "lucide-react";
+import { Check, CheckCircle2, Copy, ExternalLink, Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import * as api from "../api";
 import { useApp } from "../store";
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function trapFocusKeyDown(
+  ev: React.KeyboardEvent<HTMLElement>,
+  container: HTMLElement | null,
+) {
+  if (ev.key !== "Tab" || !container) return;
+  const focusables = Array.from(
+    container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+  ).filter((el) => !el.hasAttribute("disabled") && el.tabIndex !== -1);
+
+  if (focusables.length === 0) {
+    ev.preventDefault();
+    container.focus();
+    return;
+  }
+
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  const active = document.activeElement as HTMLElement | null;
+
+  if (ev.shiftKey) {
+    if (!active || active === first || !container.contains(active)) {
+      ev.preventDefault();
+      last.focus();
+    }
+  } else if (!active || active === last || !container.contains(active)) {
+    ev.preventDefault();
+    first.focus();
+  }
+}
 
 export function isAutoSubmittableAuthInput(raw: string): boolean {
   const s = raw.trim();
@@ -72,10 +106,13 @@ export function AuthModal() {
   const [codeInput, setCodeInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [pasteFallback, setPasteFallback] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
   const submittingRef = useRef(false);
   const lastSubmittedRef = useRef("");
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
   const isCodeMode = antigravityAuth.mode === "code";
   const showInputView = isCodeMode || pasteFallback;
@@ -88,7 +125,44 @@ export function AuthModal() {
       submittingRef.current = false;
       lastSubmittedRef.current = "";
       setPasteFallback(false);
+      setCopiedUrl(false);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
     }
+  }, [authModalOpen]);
+
+  // Body scroll lock, initial focus, and return-focus on close
+  useEffect(() => {
+    if (!authModalOpen) return;
+    const prevFocused =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const raf = window.requestAnimationFrame(() => {
+      if (
+        dialogRef.current &&
+        !dialogRef.current.contains(document.activeElement)
+      ) {
+        dialogRef.current.focus();
+      }
+    });
+
+    return () => {
+      window.cancelAnimationFrame(raf);
+      document.body.style.overflow = prevOverflow;
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+      if (prevFocused && prevFocused.isConnected) {
+        prevFocused.focus();
+      }
+    };
   }, [authModalOpen]);
 
   // Auto-focus code / callback input when entering input view
@@ -140,16 +214,33 @@ export function AuthModal() {
         ? `Pixel 7 Pro loopback · localhost:${antigravityAuth.callback_port}`
         : "One-click Pixel 7 Pro OAuth";
 
-  return (
+  const handleCopyAuthUrl = () => {
+    api.copyToClipboard(antigravityAuth.auth_url);
+    notify("Copied Google Sign-In URL");
+    setCopiedUrl(true);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedUrl(false);
+      copyTimerRef.current = null;
+    }, 1500);
+  };
+
+  return createPortal(
     <div
       className="fixed inset-0 z-50 bg-canvas/80 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={() => setAuthModalOpen(false)}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Google Antigravity Sign-In"
-        className="w-full max-w-md rounded-lg bg-surface-raised border border-border shadow-2xl shadow-black/70 overflow-hidden"
+        aria-labelledby="auth-modal-title"
+        aria-describedby="auth-modal-desc"
+        tabIndex={-1}
+        onKeyDown={(ev) => trapFocusKeyDown(ev, dialogRef.current)}
+        className="w-full max-w-md rounded-lg bg-surface-raised border border-border shadow-2xl overflow-hidden focus:outline-none"
         onClick={(ev) => ev.stopPropagation()}
       >
         {/* Header */}
@@ -159,10 +250,16 @@ export function AuthModal() {
               <GoogleMark className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="label-display text-sm font-medium text-ink-secondary truncate">
+              <h2
+                id="auth-modal-title"
+                className="label-display text-sm font-medium text-ink-secondary truncate"
+              >
                 Google Antigravity Sign-In
               </h2>
-              <p className="text-[11px] font-mono text-ink-muted truncate">
+              <p
+                id="auth-modal-desc"
+                className="text-[11px] font-mono text-ink-muted truncate"
+              >
                 {headerSubtitle}
               </p>
             </div>
@@ -173,9 +270,9 @@ export function AuthModal() {
             onClick={() => setAuthModalOpen(false)}
             aria-label="Close Google Antigravity Sign-In"
             title="Close (Esc)"
-            className="p-1.5 rounded-md text-ink-secondary hover:text-ink hover:bg-surface-hover transition-colors cursor-pointer"
+            className="min-h-8 min-w-8 flex items-center justify-center rounded-md text-ink-secondary hover:text-ink hover:bg-surface-hover transition-colors cursor-pointer shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X aria-hidden="true" className="w-4 h-4" />
           </button>
         </div>
 
@@ -185,7 +282,10 @@ export function AuthModal() {
             <div className="space-y-4">
               <div className="rounded-md bg-success/10 border border-success/30 p-4 space-y-2.5">
                 <div className="flex items-center gap-2 text-success">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <CheckCircle2
+                    aria-hidden="true"
+                    className="w-4 h-4 shrink-0"
+                  />
                   <span className="text-sm font-semibold text-ink">
                     Signed in to Google Antigravity
                   </span>
@@ -212,7 +312,7 @@ export function AuthModal() {
               <button
                 type="button"
                 onClick={finishGoogleSignIn}
-                className="w-full px-4 py-2 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer transition-colors"
+                className="w-full h-9 px-4 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer transition-colors"
               >
                 Done
               </button>
@@ -223,7 +323,10 @@ export function AuthModal() {
               <div className="flex flex-col items-center text-center pt-2 pb-1 space-y-3.5">
                 {/* Restrained status ring */}
                 <div className="relative w-14 h-14 flex items-center justify-center">
-                  <span className="absolute inset-0 rounded-full border border-[var(--warm-glow)] animate-pulse" />
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-full border border-accent/40 animate-pulse"
+                  />
                   <div className="relative w-11 h-11 rounded-full bg-sunken border border-border-bright flex items-center justify-center">
                     <GoogleMark className="w-5 h-5" />
                   </div>
@@ -241,8 +344,11 @@ export function AuthModal() {
                   </p>
                 </div>
 
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sunken border border-[var(--warm-glow)] text-[11px] font-mono text-ink">
-                  <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sunken border border-accent/40 text-[11px] font-mono text-ink">
+                  <span
+                    aria-hidden="true"
+                    className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse"
+                  />
                   <span>
                     {antigravityAuth.callback_port > 0
                       ? `Waiting for phone sign-in · :${antigravityAuth.callback_port}`
@@ -255,16 +361,26 @@ export function AuthModal() {
                 <button
                   type="button"
                   disabled={authModalBusy}
+                  aria-busy={authModalBusy || undefined}
                   onClick={() => {
                     setPasteFallback(false);
                     void startGoogleCodeLogin();
                   }}
-                  className="w-full px-3.5 py-2 rounded-md bg-surface hover:bg-surface-hover disabled:opacity-50 border border-border hover:border-border-bright flex items-center justify-between gap-2 text-left text-xs font-medium text-ink transition-colors cursor-pointer"
+                  className="w-full h-9 px-3.5 rounded-md bg-surface hover:bg-surface-hover disabled:opacity-50 disabled:cursor-not-allowed border border-border hover:border-border-bright inline-flex items-center justify-between gap-2 text-left text-xs font-medium text-ink transition-colors cursor-pointer"
                 >
-                  <span>
-                    {authModalBusy
-                      ? "Starting browser sign-in..."
-                      : "Switch to Remote Browser Code Flow →"}
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    {authModalBusy && (
+                      <Loader2
+                        data-icon="inline-start"
+                        aria-hidden="true"
+                        className="w-3.5 h-3.5 animate-spin shrink-0"
+                      />
+                    )}
+                    <span className="truncate">
+                      {authModalBusy
+                        ? "Starting browser sign-in..."
+                        : "Switch to Remote Browser Code Flow →"}
+                    </span>
                   </span>
                 </button>
 
@@ -272,17 +388,25 @@ export function AuthModal() {
                   <button
                     type="button"
                     disabled={authModalBusy}
+                    aria-busy={authModalBusy || undefined}
                     onClick={() => {
                       void startOneClickGoogleLogin();
                     }}
-                    className="text-[11px] text-ink-secondary hover:text-ink py-0.5 cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1.5 text-[11px] text-ink-secondary hover:text-ink disabled:opacity-50 disabled:cursor-not-allowed py-1 cursor-pointer transition-colors"
                   >
-                    ↻ Re-open on Phone
+                    {authModalBusy && (
+                      <Loader2
+                        data-icon="inline-start"
+                        aria-hidden="true"
+                        className="w-3 h-3 animate-spin shrink-0"
+                      />
+                    )}
+                    <span>↻ Re-open on Phone</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setPasteFallback(true)}
-                    className="text-[11px] text-ink-muted hover:text-ink py-0.5 cursor-pointer transition-colors"
+                    className="text-[11px] text-ink-muted hover:text-ink py-1 cursor-pointer transition-colors"
                   >
                     Paste Callback URL Fallback
                   </button>
@@ -293,7 +417,10 @@ export function AuthModal() {
             /* Remote Browser Code Flow OR Callback URL Fallback */
             <div className="space-y-3.5">
               <div className="space-y-1">
-                <h3 className="text-sm font-semibold text-ink">
+                <h3
+                  id="auth-code-heading"
+                  className="text-sm font-semibold text-ink"
+                >
                   {isCodeMode
                     ? "Paste Google authorization code"
                     : "Paste Callback URL Fallback"}
@@ -316,32 +443,55 @@ export function AuthModal() {
                         "noopener,noreferrer",
                       );
                     }}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer transition-colors"
+                    className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer transition-colors"
                   >
                     <span>Open Sign-In Here</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <ExternalLink
+                      data-icon="inline-end"
+                      aria-hidden="true"
+                      className="w-3.5 h-3.5 shrink-0"
+                    />
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      api.copyToClipboard(antigravityAuth.auth_url);
-                      notify("Copied Google Sign-In URL");
-                    }}
-                    className="px-2.5 py-1.5 rounded-md bg-transparent hover:bg-surface-hover border border-border hover:border-border-bright text-ink text-xs flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                    onClick={handleCopyAuthUrl}
+                    className="h-9 px-2.5 rounded-md bg-transparent hover:bg-surface-hover border border-border hover:border-border-bright text-ink text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
                   >
-                    <Copy className="w-3.5 h-3.5" />
+                    {copiedUrl ? (
+                      <Check
+                        data-icon="inline-start"
+                        aria-hidden="true"
+                        className="w-3.5 h-3.5 text-success shrink-0"
+                      />
+                    ) : (
+                      <Copy
+                        data-icon="inline-start"
+                        aria-hidden="true"
+                        className="w-3.5 h-3.5 shrink-0"
+                      />
+                    )}
                     <span>Copy URL</span>
                   </button>
                 </div>
               )}
 
               <div className="space-y-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <input
+                    id="auth-code-input"
                     ref={inputRef}
                     type="text"
+                    inputMode="url"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     value={codeInput}
                     disabled={submitting}
+                    aria-labelledby="auth-code-heading"
+                    aria-invalid={Boolean(authModalError) || undefined}
+                    aria-describedby={
+                      authModalError ? "auth-modal-error" : undefined
+                    }
                     onChange={(ev) => {
                       const val = ev.target.value;
                       setCodeInput(val);
@@ -362,17 +512,27 @@ export function AuthModal() {
                       }
                     }}
                     placeholder="Paste code or http://localhost:... callback URL"
-                    className="flex-1 min-w-0 bg-sunken border border-border focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)] rounded-md px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-muted"
+                    className={`flex-1 min-w-0 h-9 bg-sunken border rounded-md px-3 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/35 disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
+                      authModalError ? "border-error/60" : "border-border"
+                    }`}
                   />
                   <button
                     type="button"
                     disabled={submitting || !codeInput.trim()}
+                    aria-busy={submitting || undefined}
                     onClick={() => {
                       void submitCode(codeInput);
                     }}
-                    className="px-3.5 py-2 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-45 text-primary-foreground text-xs font-semibold cursor-pointer transition-colors shrink-0"
+                    className="h-9 px-3.5 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-primary-foreground text-xs font-semibold cursor-pointer transition-colors inline-flex items-center justify-center gap-1.5 shrink-0"
                   >
-                    {submitting ? "Verifying..." : "Verify"}
+                    {submitting && (
+                      <Loader2
+                        data-icon="inline-start"
+                        aria-hidden="true"
+                        className="w-3.5 h-3.5 animate-spin shrink-0"
+                      />
+                    )}
+                    <span>{submitting ? "Verifying..." : "Verify"}</span>
                   </button>
                 </div>
 
@@ -395,6 +555,7 @@ export function AuthModal() {
 
           {authModalError && (
             <div
+              id="auth-modal-error"
               role="alert"
               className="rounded-md bg-error/10 border border-error/35 px-3 py-2 text-[11px] font-mono text-error break-words"
             >
@@ -416,12 +577,13 @@ export function AuthModal() {
             onClick={() => {
               void cancelGoogleLogin();
             }}
-            className="px-3 py-1.5 rounded-md bg-transparent hover:bg-surface-hover border border-border hover:border-border-bright text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer transition-colors"
+            className="h-8 px-3 rounded-md bg-transparent hover:bg-surface-hover border border-border hover:border-border-bright text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer transition-colors"
           >
             Cancel
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
