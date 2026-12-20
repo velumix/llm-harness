@@ -1,6 +1,18 @@
-import { Command, Loader2, PanelLeft, RefreshCw, Settings } from "lucide-react";
+import { Command, PanelLeft, RefreshCw, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../store";
+import { ProgressBar, Spinner } from "./ui/motion";
+
+function parseDiskUsedPct(summary: string | undefined): number | null {
+  if (!summary) return null;
+  const match = /(\d+(?:\.\d+)?)%/.exec(summary);
+  if (!match) return null;
+  const pct = Number(match[1]);
+  return Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : null;
+}
+
+const TOPBAR_BTN_MOTION =
+  "transition-[background-color,border-color,color,opacity,transform,scale] duration-150 active:duration-100 ease-standard enabled:motion-safe:active:scale-[0.97] motion-reduce:transition-none";
 
 export function TopBar() {
   const {
@@ -46,8 +58,15 @@ export function TopBar() {
       : "connecting...";
 
   const memPct = Math.max(0, Math.min(100, stats.mem_used_pct || 0));
-  const memBarTone =
-    memPct >= 90 ? "bg-error" : memPct >= 75 ? "bg-warning" : "bg-primary";
+  const memTextTone =
+    memPct >= 90 ? "text-error" : memPct >= 75 ? "text-warning" : "text-ink";
+  const diskPct = parseDiskUsedPct(stats.disk_summary);
+  const diskTextTone =
+    diskPct !== null && diskPct >= 90
+      ? "text-error"
+      : diskPct !== null && diskPct >= 75
+        ? "text-warning"
+        : "text-ink";
   const isUrlDirty = draftUrl.trim() !== baseUrl.trim();
   const authPending = !antigravityAuth.signed_in && authModalBusy;
 
@@ -74,7 +93,7 @@ export function TopBar() {
           aria-label={sidebarOpen ? "Close job queue sidebar" : "Open job queue sidebar"}
           aria-expanded={sidebarOpen}
           title="Toggle Job Queue Sidebar (Ctrl+B)"
-          className="md:hidden h-8 w-8 flex items-center justify-center rounded-md bg-surface hover:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright text-ink-secondary hover:text-ink cursor-pointer transition-colors duration-150 motion-reduce:transition-none shrink-0"
+          className={`md:hidden h-8 w-8 flex items-center justify-center rounded-md bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright focus-visible:border-border-bright text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer shrink-0 ${TOPBAR_BTN_MOTION}`}
         >
           <PanelLeft className="w-4 h-4" aria-hidden="true" />
         </button>
@@ -106,7 +125,7 @@ export function TopBar() {
             aria-hidden="true"
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
               connected
-                ? "bg-success motion-safe:animate-pulse"
+                ? "bg-success motion-safe:animate-status-pulse"
                 : healthErr
                   ? "bg-error"
                   : "bg-ink-muted"
@@ -122,27 +141,37 @@ export function TopBar() {
         onClick={() => setView("telemetry")}
         aria-label="Open Pixel 7 Pro Telemetry"
         title="Open Pixel 7 Pro Telemetry"
-        className="hidden xl:flex items-center gap-2.5 h-7 px-2.5 rounded-md bg-sunken border border-border hover:border-border-bright hover:bg-surface active:bg-surface-active transition-colors duration-150 motion-reduce:transition-none text-[11px] font-mono text-ink-secondary cursor-pointer shrink-0 tabular-nums"
+        className={`hidden xl:flex items-center gap-2.5 h-7 px-2.5 rounded-md bg-sunken border border-border hover:border-border-bright focus-visible:border-border-bright hover:bg-surface focus-visible:bg-surface active:bg-surface-active text-[11px] font-mono text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer shrink-0 tabular-nums ${TOPBAR_BTN_MOTION}`}
       >
         <div className="flex items-center gap-1.5">
           <span>RAM</span>
-          <div className="w-14 h-1.5 bg-surface-hover rounded-full overflow-hidden">
-            <div
-              className={`h-full ${memBarTone} transition-[width,background-color] duration-150 motion-reduce:transition-none`}
-              style={{ width: `${memPct}%` }}
-            />
-          </div>
-          <span className="w-8 text-right text-ink tabular-nums">
+          <ProgressBar
+            value={memPct}
+            tone="auto"
+            size="sm"
+            label="Pixel 7 Pro memory usage"
+            className="w-14"
+          />
+          <span className={`w-8 text-right tabular-nums ${memTextTone}`}>
             {memPct.toFixed(0)}%
           </span>
         </div>
         <span className="h-3 w-px bg-border-subtle shrink-0" aria-hidden="true" />
-        <span>
-          Disk{" "}
-          <strong className="text-ink font-medium tabular-nums">
+        <div className="flex items-center gap-1.5">
+          <span>Disk</span>
+          {diskPct !== null && (
+            <ProgressBar
+              value={diskPct}
+              tone="auto"
+              size="sm"
+              label="Pixel 7 Pro disk usage"
+              className="w-10"
+            />
+          )}
+          <strong className={`font-medium tabular-nums ${diskTextTone}`}>
             {stats.disk_summary || "--"}
           </strong>
-        </span>
+        </div>
         <span className="h-3 w-px bg-border-subtle shrink-0" aria-hidden="true" />
         <span>
           Heap{" "}
@@ -171,6 +200,7 @@ export function TopBar() {
           <input
             type="url"
             aria-label="Daemon URL"
+            data-dirty={isUrlDirty ? "true" : undefined}
             value={draftUrl}
             onChange={(e) => setDraftUrl(e.target.value)}
             onKeyDown={(e) => {
@@ -179,19 +209,20 @@ export function TopBar() {
                 handleCommitUrl();
               }
             }}
-            className={`w-52 lg:w-72 h-7 bg-sunken border focus:border-accent focus:outline-none rounded-md pl-2.5 text-[11px] font-mono text-ink placeholder:text-ink-muted transition-colors duration-150 motion-reduce:transition-none ${
+            className={`w-52 lg:w-72 h-7 border focus:border-accent focus:outline-none rounded-md pl-2.5 text-[11px] font-mono text-ink placeholder:text-ink-muted transition-[background-color,border-color,color] duration-150 ease-standard motion-reduce:transition-none ${
               isUrlDirty
-                ? "pr-14 border-warning/60 hover:border-warning/80"
-                : "pr-2.5 border-border hover:border-border-bright"
+                ? "pr-16 bg-warning/[0.06] border-warning/70 hover:border-warning focus-visible:border-warning"
+                : "pr-2.5 bg-sunken border-border hover:border-border-bright focus-visible:border-border-bright"
             }`}
             placeholder="https://harness-phone.<tailnet>.ts.net"
           />
           {isUrlDirty && (
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute right-1.5 px-1 py-0.5 rounded-sm bg-surface-raised border border-warning/35 text-[9px] font-mono leading-none text-warning"
+              className="ui-enter-fade-rise pointer-events-none absolute right-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-surface-raised border border-warning/45 text-[9px] font-mono leading-none text-warning"
             >
-              Enter ↵
+              <span className="w-1 h-1 rounded-full bg-warning" />
+              <span>Enter ↵</span>
             </span>
           )}
         </div>
@@ -219,18 +250,14 @@ export function TopBar() {
               ? "Signed in to Google Antigravity — open Settings"
               : "One-click Sign in with Google Antigravity"
           }
-          className={`flex items-center gap-1.5 h-8 sm:h-7 px-2 sm:px-2.5 rounded-md border text-[11px] font-medium cursor-pointer transition-colors duration-150 motion-reduce:transition-none shrink-0 disabled:opacity-65 disabled:cursor-not-allowed ${
+          className={`flex items-center gap-1.5 h-8 sm:h-7 px-2 sm:px-2.5 rounded-md border text-[11px] font-medium cursor-pointer shrink-0 disabled:opacity-75 disabled:cursor-not-allowed ${TOPBAR_BTN_MOTION} ${
             antigravityAuth.signed_in
-              ? "border-border bg-surface hover:bg-surface-hover active:bg-surface-active hover:border-border-bright text-ink"
-              : "border-border-bright bg-surface hover:bg-surface-hover active:bg-surface-active hover:border-accent/70 text-ink"
+              ? "border-border bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover active:bg-surface-active hover:border-border-bright focus-visible:border-border-bright text-ink"
+              : "border-border-bright bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover active:bg-surface-active hover:border-accent/70 focus-visible:border-accent/70 text-ink"
           }`}
         >
           {authPending ? (
-            <Loader2
-              data-icon="inline-start"
-              className="w-3.5 h-3.5 text-accent animate-spin motion-reduce:animate-none shrink-0"
-              aria-hidden="true"
-            />
+            <Spinner size="sm" data-icon="inline-start" className="text-accent" />
           ) : (
             <span
               aria-hidden="true"
@@ -252,7 +279,7 @@ export function TopBar() {
           onClick={() => setPaletteOpen(true)}
           aria-label="Open Command Palette"
           title="Command Palette (Ctrl+K)"
-          className="flex items-center gap-1.5 h-8 sm:h-7 px-2 rounded-md bg-surface hover:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright text-[11px] text-ink-secondary hover:text-ink cursor-pointer transition-colors duration-150 motion-reduce:transition-none shrink-0"
+          className={`flex items-center gap-1.5 h-8 sm:h-7 px-2 rounded-md bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright focus-visible:border-border-bright text-[11px] text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer shrink-0 ${TOPBAR_BTN_MOTION}`}
         >
           <Command className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />
           <kbd className="hidden sm:inline-flex items-center px-1 py-0.5 rounded-sm bg-sunken border border-border-subtle font-mono text-[10px] leading-none text-ink-muted">
@@ -267,12 +294,13 @@ export function TopBar() {
           aria-busy={syncing || undefined}
           aria-label="Sync daemon state"
           title="Sync daemon state"
-          className="h-8 w-8 sm:h-7 sm:w-7 flex items-center justify-center rounded-md bg-surface hover:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright text-ink-secondary hover:text-ink cursor-pointer transition-colors duration-150 motion-reduce:transition-none shrink-0 disabled:opacity-70"
+          className={`h-8 w-8 sm:h-7 sm:w-7 flex items-center justify-center rounded-md bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright focus-visible:border-border-bright text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer shrink-0 disabled:opacity-75 disabled:cursor-not-allowed ${TOPBAR_BTN_MOTION}`}
         >
-          <RefreshCw
-            className={`w-3.5 h-3.5 ${syncing ? "animate-spin motion-reduce:animate-none" : ""}`}
-            aria-hidden="true"
-          />
+          {syncing ? (
+            <Spinner size="sm" data-icon="inline-start" />
+          ) : (
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+          )}
         </button>
 
         <button
@@ -284,7 +312,7 @@ export function TopBar() {
           }}
           aria-label="Open Daemon Settings"
           title="Daemon Settings & API Keys"
-          className="flex items-center gap-1.5 h-8 sm:h-7 px-2 sm:px-2.5 rounded-md bg-surface hover:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright text-xs text-ink cursor-pointer transition-colors duration-150 motion-reduce:transition-none shrink-0"
+          className={`flex items-center gap-1.5 h-8 sm:h-7 px-2 sm:px-2.5 rounded-md bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover active:bg-surface-active border border-border hover:border-border-bright focus-visible:border-border-bright text-xs text-ink cursor-pointer shrink-0 ${TOPBAR_BTN_MOTION}`}
         >
           <Settings className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />
           <span className="hidden sm:inline">Settings</span>
