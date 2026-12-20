@@ -175,12 +175,12 @@ export function ActivityRail() {
 
         <button
           type="button"
-          aria-label={sidebarOpen ? "Collapse Job Queue Sidebar" : "Expand Job Queue Sidebar"}
+          aria-label={sidebarOpen ? "Collapse Chats Sidebar" : "Expand Chats Sidebar"}
           aria-pressed={sidebarOpen}
           title={
             sidebarOpen
-              ? "Hide Job Queue Sidebar (Ctrl+B)"
-              : "Show Job Queue Sidebar (Ctrl+B)"
+              ? "Hide Chats Sidebar (Ctrl+B)"
+              : "Show Chats Sidebar (Ctrl+B)"
           }
           onClick={() => setSidebarOpen((v) => !v)}
           className={`max-md:order-1 relative flex flex-col items-center justify-center gap-0.5 max-md:min-h-[52px] max-md:rounded-none md:w-11 md:h-11 md:rounded-sm border-b-2 cursor-pointer ${PRESS_FILL} ${
@@ -195,7 +195,7 @@ export function ActivityRail() {
             <PanelLeftOpen className="w-[18px] h-[18px]" aria-hidden="true" />
           )}
           <span aria-hidden="true" className="md:hidden text-nav leading-none">
-            Runs
+            Chats
           </span>
         </button>
       </div>

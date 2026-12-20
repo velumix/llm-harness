@@ -54,7 +54,7 @@ const STATIC_ACTIONS: PaletteAction[] = [
   {
     id: "view:mission",
     title: "Mission Control (Split View)",
-    subtitle: "LLM Scratchpad + Termux Console + Job Queue",
+    subtitle: "LLM Scratchpad + Termux Console + Chats",
     tag: "View",
     group: "Navigation",
   },
@@ -74,8 +74,8 @@ const STATIC_ACTIONS: PaletteAction[] = [
   },
   {
     id: "toggle:sidebar",
-    title: "Toggle Job Queue Sidebar",
-    subtitle: "Show or hide persisted SQLite run history",
+    title: "Toggle Chats Sidebar",
+    subtitle: "Show or hide persisted chat history",
     tag: "Layout",
     group: "Navigation",
   },
@@ -163,7 +163,7 @@ const STATIC_ACTIONS: PaletteAction[] = [
   {
     id: "sync:all",
     title: "Sync Daemon Now",
-    subtitle: "Refresh health, telemetry, runs, plugins, and settings",
+    subtitle: "Refresh health, telemetry, chats, plugins, and settings",
     tag: "Action",
     group: "Account & Sync",
   },
