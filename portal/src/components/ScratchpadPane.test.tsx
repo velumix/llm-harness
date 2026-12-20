@@ -1216,7 +1216,7 @@ describe("ScratchpadPane", () => {
     const pad = within(scratchpad);
 
     // 1. Initial load pending -> loading indicator + 3 skeletons, composer remains usable.
-    const loadingBox = pad.getByLabelText("Loading recent runs");
+    const loadingBox = pad.getByLabelText("Loading recent chats");
     expect(loadingBox).toHaveAttribute("aria-busy", "true");
     expect(loadingBox.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(3);
     expect(pad.getByLabelText("Prompt input")).toBeEnabled();

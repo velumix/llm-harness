@@ -982,12 +982,12 @@ export function ScratchpadPane() {
             initialRunsPending && !healthErr ? (
               <div
                 aria-busy="true"
-                aria-label="Loading recent runs"
+                aria-label="Loading recent chats"
                 className="max-w-[68ch] space-y-3"
               >
                 <p className="inline-flex items-center gap-2 font-mono text-meta text-ink-secondary">
                   <Spinner size="xs" />
-                  <span>Loading recent runs</span>
+                  <span>Loading recent chats</span>
                 </p>
                 <Skeleton variant="text" lines={3} className="max-w-[48ch]" />
               </div>
