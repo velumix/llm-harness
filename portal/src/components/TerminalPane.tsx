@@ -4,14 +4,13 @@ import {
   Copy,
   Play,
   Square,
-  Terminal,
   Trash2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { copyToClipboard } from "../api";
 import { useApp } from "../store";
 import { formatDuration, shortTime } from "../types";
-import { ProgressBar, Spinner } from "./ui/motion";
+import { Spinner } from "./ui/motion";
 
 type StreamFilter = "all" | "stdout" | "stderr" | "system";
 
@@ -22,11 +21,32 @@ const STREAM_FILTERS: { id: StreamFilter; label: string }[] = [
   { id: "system", label: "system" },
 ];
 
-const BTN_MOTION =
-  "transition-[background-color,border-color,color,opacity,transform,scale] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none motion-safe:active:scale-[0.98] disabled:active:scale-100";
+const PRESS_TRANSITION =
+  "transition-colors duration-[var(--motion-duration-instant)] ease-snappy motion-reduce:transition-none";
+
+function socketCue(status: string): { symbol: string; cls: string } {
+  switch (status) {
+    case "queued":
+    case "connecting":
+      return { symbol: "□", cls: "text-ink-secondary" };
+    case "running":
+    case "streaming":
+      return { symbol: "▸", cls: "text-ink" };
+    case "done":
+      return { symbol: "✓", cls: "text-success" };
+    case "cancelled":
+      return { symbol: "/", cls: "text-ink-secondary" };
+    case "failed":
+    case "error":
+      return { symbol: "×", cls: "text-error" };
+    default:
+      return { symbol: "", cls: "text-ink-muted" };
+  }
+}
 
 export function TerminalPane() {
   const {
+    view,
     selectedRun,
     isSelectedActive,
     wsStatus,
@@ -47,6 +67,7 @@ export function TerminalPane() {
   const [showJumpBottom, setShowJumpBottom] = useState(false);
   const [executing, setExecuting] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [paneFocused, setPaneFocused] = useState(false);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const isAtBottomRef = useRef(true);
@@ -173,59 +194,110 @@ export function TerminalPane() {
   };
 
   const dur = formatDuration(wsDurationMs);
-  const wsBadge = dur ? `${wsStatus} · ${dur}` : wsStatus;
-  const wsTone =
-    wsStatus === "streaming" || wsStatus === "connecting"
-      ? "border-accent/30 bg-accent/10 text-accent/90"
-      : wsStatus === "error"
-        ? "border-error/35 bg-error/10 text-error"
-        : "border-border-subtle bg-sunken text-ink-muted";
-  const wsDotClass =
-    wsStatus === "streaming" || wsStatus === "connecting"
-      ? "bg-accent/80 motion-safe:animate-status-pulse"
-      : wsStatus === "error"
-        ? "bg-error"
-        : "bg-ink-muted";
-
-  const defaultSource =
-    selectedRun?.provider || selectedRun?.mode || "shell";
+  const wsLabel = dur ? `${wsStatus} · ${dur}` : wsStatus;
+  const wsCue = socketCue(wsStatus);
+  const defaultSource = selectedRun?.provider || selectedRun?.mode || "shell";
+  const ownsPrimaryAction = view === "terminal_only" || paneFocused;
 
   return (
     <section
       aria-label="Termux Console"
-      className="flex-1 min-h-0 flex flex-col bg-terminal relative"
+      onFocus={() => setPaneFocused(true)}
+      onBlur={(ev) => {
+        if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) {
+          setPaneFocused(false);
+        }
+      }}
+      className="flex-1 min-h-0 grid grid-rows-[auto_minmax(0,1fr)_auto] bg-terminal relative"
     >
-      {/* Terminal Header — wraps stream filter strip cleanly onto a second hairline row on <md */}
-      <div className="min-h-9 md:h-9 py-1.5 md:py-0 shrink-0 px-3 bg-surface border-b border-border flex flex-wrap md:flex-nowrap items-center justify-between gap-x-2 gap-y-1.5 select-none">
-        <div className="flex items-center gap-2 min-w-0">
-          <Terminal className="w-3.5 h-3.5 text-ink-secondary shrink-0" />
-          <span className="label-display text-[11px] font-medium text-ink-secondary truncate">
-            Termux Console
-          </span>
-
-          {/* Compact mobile WS status indicator */}
-          <span
-            className="inline-flex sm:hidden items-center"
-            title={wsBadge}
-            aria-label={`Console status: ${wsBadge}`}
+      {/* Terminal Header + Underlined Stream Filter Row */}
+      <header className="bg-surface border-b border-border px-3 sm:px-4">
+        <div className="min-h-12 py-1 flex flex-wrap items-center justify-between gap-2">
+          <div
+            className={`min-w-0 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-l-[3px] pl-2.5 ${
+              selectedRun ? "border-l-accent" : "border-l-transparent"
+            }`}
           >
-            <span className={`w-1.5 h-1.5 rounded-full ${wsDotClass}`} />
-          </span>
+            <span className="text-section text-ink shrink-0">
+              Termux Console
+            </span>
 
-          <span
-            data-slot="badge"
-            className={`hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-mono tabular-nums shrink-0 ${wsTone}`}
-          >
-            <span className={`w-1.5 h-1.5 rounded-full ${wsDotClass}`} />
-            <span>{wsBadge}</span>
-          </span>
+            {selectedRun && (
+              <span
+                title={selectedRun.created_at || undefined}
+                className="hidden sm:inline font-mono text-meta text-ink-muted tabular-nums truncate"
+              >
+                {shortTime(selectedRun.created_at)} · {defaultSource}
+              </span>
+            )}
+
+            <span
+              className={`inline-flex items-center gap-1 font-mono text-meta font-semibold tabular-nums shrink-0 ${wsCue.cls}`}
+            >
+              {wsCue.symbol && <span aria-hidden="true">{wsCue.symbol}</span>}
+              <span>{wsLabel}</span>
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {isSelectedActive && (
+              <button
+                type="button"
+                onClick={() => void cancelSelected()}
+                aria-label="Send Ctrl+C abort signal"
+                title="Abort active run (Ctrl+C)"
+                className={`min-h-11 px-3 rounded-sm bg-canvas hover:bg-surface-hover active:bg-surface-active border border-error font-mono text-action text-error inline-flex items-center gap-1 cursor-pointer ${PRESS_TRANSITION}`}
+              >
+                <Square
+                  className="w-[18px] h-[18px] shrink-0"
+                  aria-hidden="true"
+                />
+                <span>Ctrl+C</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={visibleLines.length === 0}
+              onClick={handleCopyOutput}
+              aria-label="Copy terminal output"
+              className={`min-h-11 px-3 rounded-sm bg-canvas hover:bg-surface-hover active:bg-surface-active disabled:bg-surface disabled:border-border disabled:text-ink-muted disabled:cursor-not-allowed border border-border-bright text-action text-ink inline-flex items-center gap-1 cursor-pointer ${PRESS_TRANSITION}`}
+            >
+              {copied ? (
+                <Check
+                  className="w-[18px] h-[18px] text-success shrink-0"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Copy
+                  className="w-[18px] h-[18px] shrink-0"
+                  aria-hidden="true"
+                />
+              )}
+              <span>{copied ? "Copied" : "Copy"}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={terminalLines.length === 0}
+              onClick={clearTerminalLines}
+              aria-label="Clear terminal output"
+              className={`min-h-11 px-3 rounded-sm bg-canvas hover:bg-surface-hover active:bg-surface-active disabled:bg-surface disabled:border-border disabled:text-ink-muted disabled:cursor-not-allowed border border-border-bright text-action text-ink-secondary hover:text-ink inline-flex items-center gap-1 cursor-pointer ${PRESS_TRANSITION}`}
+            >
+              <Trash2
+                className="w-[18px] h-[18px] shrink-0"
+                aria-hidden="true"
+              />
+              <span>Clear</span>
+            </button>
+          </div>
         </div>
 
-        {/* Single responsive stream filter group (inline on md+, hairline strip on <md) */}
+        {/* Single responsive stream filter strip — active filter uses 2px copper underline */}
         <div
           role="group"
           aria-label="Filter terminal streams"
-          className="flex items-center gap-0.5 overflow-x-auto w-full md:w-auto order-last md:order-none md:mr-auto md:ml-1 pt-1.5 md:pt-0 border-t border-border-subtle md:border-t-0"
+          className="flex items-center gap-1 overflow-x-auto border-t border-border -mx-3 sm:-mx-4 px-3 sm:px-4"
         >
           {STREAM_FILTERS.map((f) => {
             const active = streamFilter === f.id;
@@ -236,183 +308,127 @@ export function TerminalPane() {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setStreamFilter(f.id)}
-                className={`px-2 py-0.5 rounded-sm text-[10px] font-mono cursor-pointer flex items-center gap-1 tabular-nums shrink-0 ${BTN_MOTION} ${
+                className={`min-h-11 px-2.5 rounded-none border-b-2 font-mono text-meta tabular-nums inline-flex items-center gap-1.5 shrink-0 cursor-pointer ${PRESS_TRANSITION} ${
                   active
-                    ? "bg-surface-active text-ink border border-border-bright"
-                    : "text-ink-muted hover:text-ink-secondary focus-visible:text-ink-secondary border border-transparent hover:bg-surface-hover focus-visible:bg-surface-hover"
+                    ? "border-accent text-ink font-semibold"
+                    : "border-transparent text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active"
                 }`}
               >
                 <span>{f.label}</span>
-                <span className="text-[9px] text-ink-muted">{count}</span>
+                <span className="text-ink-muted">{count}</span>
               </button>
             );
           })}
         </div>
+      </header>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            disabled={!isSelectedActive}
-            onClick={() => void cancelSelected()}
-            aria-label="Send Ctrl+C abort signal"
-            title="Abort active run (Ctrl+C)"
-            className={`flex items-center gap-1 px-2 py-0.5 rounded-sm border text-[10px] font-mono ${BTN_MOTION} ${
-              isSelectedActive
-                ? "bg-error/10 hover:bg-error/20 focus-visible:bg-error/20 border-error/30 text-error cursor-pointer"
-                : "hidden"
-            }`}
-          >
-            <Square className="w-2.5 h-2.5" />
-            <span>Ctrl+C</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={visibleLines.length === 0}
-            onClick={handleCopyOutput}
-            aria-label="Copy terminal output"
-            className={`flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-raised hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-40 disabled:pointer-events-none border border-border hover:border-border-bright focus-visible:border-border-bright text-[10px] font-mono text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer ${BTN_MOTION}`}
-          >
-            {copied ? (
-              <Check key="copied" className="w-2.5 h-2.5 text-success ui-enter-fade" />
-            ) : (
-              <Copy key="copy" className="w-2.5 h-2.5 ui-enter-fade" />
-            )}
-            <span>{copied ? "Copied" : "Copy"}</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={terminalLines.length === 0}
-            onClick={clearTerminalLines}
-            aria-label="Clear terminal output"
-            className={`flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-raised hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-40 disabled:pointer-events-none border border-border hover:border-border-bright focus-visible:border-border-bright text-[10px] font-mono text-ink-muted hover:text-ink focus-visible:text-ink cursor-pointer ${BTN_MOTION}`}
-          >
-            <Trash2 className="w-2.5 h-2.5" />
-            <span>Clear</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Streaming Monospace Lines — Pure Black (#000000), fg #f0e6d2 hierarchy, canonical log anatomy */}
-      <div className="relative flex-1 min-h-0 flex flex-col">
-        {(isSelectedActive || executing) && (
-          <ProgressBar
-            value={null}
-            tone="accent"
-            size="xs"
-            label="Terminal command running"
-            className="pointer-events-none absolute top-0 inset-x-0 z-10 rounded-none"
-          />
-        )}
+      {/* Log Output Viewport — continuous 20px baseline, no per-event borders */}
+      <div className="relative min-h-0 flex flex-col">
         <div
           ref={viewportRef}
           onScroll={handleViewportScroll}
-          className="flex-1 overflow-y-auto px-2.5 sm:px-3.5 py-2 font-mono text-[13px] leading-relaxed bg-terminal text-terminal-foreground"
+          className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-4 py-2 bg-terminal text-terminal-foreground"
         >
-        {visibleLines.length === 0 ? (
-          <div className="text-terminal-foreground/45 py-2.5 px-1">
-            $ Ready. Type a Termux command below or select a run from the Job Queue.
-          </div>
-        ) : (
-          <div className="divide-y divide-terminal-foreground/[0.06]">
-            {visibleLines.map((line) => {
-              const isCommandEcho =
-                line.stream === "command" ||
-                (line.stream === "system" && line.text.startsWith("$ "));
-              const isErr = line.stream === "stderr";
-              const isSys = !isCommandEcho && line.stream === "system";
+          {visibleLines.length === 0 ? (
+            <div className="font-mono text-log leading-5 text-ink-muted py-2">
+              {terminalLines.length === 0
+                ? "Ready. Enter a shell command below or select a run from the queue."
+                : `No ${streamFilter} lines in this run.`}
+            </div>
+          ) : (
+            <div>
+              {visibleLines.map((line) => {
+                const isCommandEcho =
+                  line.stream === "command" ||
+                  (line.stream === "system" && line.text.startsWith("$ "));
+                const isErr = line.stream === "stderr";
+                const isSys = !isCommandEcho && line.stream === "system";
 
-              const tagLabel = isCommandEcho
-                ? "CMD"
-                : isErr
-                  ? "ERR"
-                  : isSys
-                    ? "SYS"
-                    : "OUT";
+                const tagLabel = isCommandEcho
+                  ? "CMD"
+                  : isErr
+                    ? "ERR"
+                    : isSys
+                      ? "SYS"
+                      : "OUT";
 
-              const tagCls = isCommandEcho
-                ? "text-accent bg-accent/10 border border-accent/25"
-                : isErr
-                  ? "text-error bg-error/15 border border-error/30"
-                  : isSys
-                    ? "text-terminal-foreground/50 bg-terminal-foreground/[0.04] border border-terminal-foreground/10"
-                    : "text-terminal-foreground/65 bg-terminal-foreground/[0.06] border border-terminal-foreground/10";
+                const tagCls = isErr
+                  ? "text-error"
+                  : isCommandEcho
+                    ? "text-ink"
+                    : isSys
+                      ? "text-ink-muted"
+                      : "text-ink-secondary";
 
-              const sourceLabel = isSys
-                ? "daemon"
-                : isCommandEcho
-                  ? "shell"
-                  : defaultSource;
+                const sourceLabel = isSys
+                  ? "daemon"
+                  : isCommandEcho
+                    ? "shell"
+                    : defaultSource;
 
-              const textCls = isCommandEcho
-                ? "text-terminal-foreground font-medium"
-                : isErr
-                  ? "text-terminal-foreground/95"
-                  : isSys
-                    ? "text-terminal-foreground/55"
-                    : "text-terminal-foreground/85";
+                const textCls = isSys ? "text-ink-secondary" : "text-ink";
 
-              const rowWash = isErr
-                ? "bg-error/[0.06] hover:bg-error/[0.1]"
-                : "hover:bg-terminal-foreground/[0.04]";
+                const tsLabel =
+                  line.ts.length >= 19
+                    ? shortTime(line.ts)
+                    : line.ts || "--:--:--";
 
-              const tsLabel =
-                line.ts.length >= 19
-                  ? shortTime(line.ts)
-                  : line.ts || "--:--:--";
-
-              return (
-                <div
-                  key={line.uid}
-                  className={`flex items-baseline gap-2 sm:gap-2.5 py-1 px-1.5 transition-colors duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none ${
-                    isCommandEcho ? "ui-enter-fade" : ""
-                  } ${rowWash}`}
-                >
-                  <span className="w-[4.5rem] shrink-0 text-[11px] text-terminal-foreground/40 select-none tabular-nums">
-                    {tsLabel}
-                  </span>
-                  <span
-                    className={`inline-flex items-center justify-center w-9 shrink-0 px-1 py-px rounded-[3px] text-[10px] font-semibold tracking-wider leading-tight select-none ${tagCls}`}
+                return (
+                  <div
+                    key={line.uid}
+                    className="grid grid-cols-[auto_1fr] min-[24rem]:grid-cols-[auto_auto_minmax(0,1fr)] md:grid-cols-[auto_auto_auto_minmax(0,1fr)] items-baseline gap-x-2"
                   >
-                    {tagLabel}
-                  </span>
-                  <span
-                    title={sourceLabel}
-                    className="hidden sm:inline-block w-14 shrink-0 truncate text-[11px] text-terminal-foreground/45 border-r border-terminal-foreground/10 pr-2 select-none"
-                  >
-                    {sourceLabel}
-                  </span>
-                  <span
-                    className={`min-w-0 flex-1 whitespace-pre-wrap break-words ${textCls}`}
-                  >
-                    {line.text}
-                  </span>
-                </div>
-              );
-            })}
+                    <span className="w-[8ch] font-mono text-meta leading-5 text-ink-muted tabular-nums select-none">
+                      {tsLabel}
+                    </span>
+                    <span
+                      className={`w-[3ch] font-mono text-meta font-semibold leading-5 select-none ${tagCls}`}
+                    >
+                      {tagLabel}
+                    </span>
+                    <span
+                      title={sourceLabel}
+                      className="hidden md:block w-[8ch] truncate font-mono text-meta leading-5 text-ink-muted select-none"
+                    >
+                      {sourceLabel}
+                    </span>
+                    <span
+                      className={`col-span-2 min-[24rem]:col-span-1 min-w-0 font-mono text-log leading-5 whitespace-pre-wrap break-words ${textCls}`}
+                    >
+                      {line.text}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {showJumpBottom && (
+          <div className="pointer-events-none absolute right-3 sm:right-4 bottom-3 z-10">
+            <button
+              type="button"
+              onClick={scrollToBottom}
+              aria-label="Jump to latest terminal output"
+              className={`pointer-events-auto min-h-11 px-3 rounded-sm bg-surface hover:bg-surface-hover active:bg-surface-active border border-border-bright text-action text-ink inline-flex items-center gap-1 cursor-pointer ${PRESS_TRANSITION}`}
+            >
+              <ArrowDown
+                className="w-[18px] h-[18px] shrink-0"
+                aria-hidden="true"
+              />
+              <span>Jump to latest</span>
+            </button>
           </div>
         )}
-        </div>
       </div>
 
-      {showJumpBottom && (
-        <button
-          type="button"
-          onClick={scrollToBottom}
-          aria-label="Jump to bottom of terminal output"
-          className={`ui-enter-toast absolute right-4 bottom-12 z-10 flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-raised/95 hover:bg-surface-hover focus-visible:bg-surface-hover border border-border-bright text-[11px] font-mono text-ink cursor-pointer ${BTN_MOTION}`}
+      {/* Bottom Shell Command Field */}
+      <div className="shrink-0 px-3 sm:px-4 py-2 bg-surface border-t border-border flex items-center gap-2">
+        <span
+          aria-hidden="true"
+          className="font-mono text-entry font-semibold text-ink-secondary select-none shrink-0"
         >
-          <ArrowDown className="w-3 h-3" />
-          <span>Jump to bottom</span>
-        </button>
-      )}
-
-      {/* Direct Termux Shell Command Bar */}
-      <div className="shrink-0 px-3 sm:px-3.5 py-2 bg-terminal border-t border-border focus-within:border-t-accent/60 flex items-center gap-2 font-mono transition-colors duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none">
-        <span className="text-terminal-foreground text-[13px] font-medium select-none shrink-0">
-          <span className="hidden sm:inline">u0_a329@pixel7pro:~</span>
-          <span className="text-accent">$</span>
+          $
         </span>
         <input
           type="text"
@@ -423,8 +439,8 @@ export function TerminalPane() {
             setTerminalCmd(e.target.value);
           }}
           onKeyDown={handleHistoryKeyDown}
-          placeholder="Run live command on Pixel 7 Pro (e.g. ps -ef, df -h /data, uname -a)..."
-          className="flex-1 min-w-0 bg-transparent border-0 focus:outline-none focus-visible:shadow-none text-[13px] text-terminal-foreground placeholder:text-terminal-foreground/40"
+          placeholder="Enter command"
+          className="flex-1 min-w-0 min-h-11 bg-canvas border border-input rounded-sm px-3 font-mono text-entry text-ink placeholder:text-ink-muted"
         />
         <button
           type="button"
@@ -434,14 +450,22 @@ export function TerminalPane() {
           disabled={!terminalCmd.trim() || executing}
           aria-busy={executing}
           aria-label="Execute shell command"
-          className={`min-h-8 sm:min-h-0 px-2.5 py-1 rounded-sm bg-primary hover:bg-primary/90 focus-visible:bg-primary/90 text-primary-foreground disabled:bg-surface-raised disabled:text-ink-muted disabled:border disabled:border-border-subtle disabled:pointer-events-none text-[11px] font-semibold flex items-center gap-1 cursor-pointer shrink-0 ${BTN_MOTION}`}
+          className={`min-h-11 min-w-11 px-4 rounded-sm text-action inline-flex items-center justify-center gap-1 shrink-0 cursor-pointer disabled:bg-surface disabled:text-ink-muted disabled:border disabled:border-border disabled:cursor-not-allowed ${PRESS_TRANSITION} ${
+            ownsPrimaryAction
+              ? "bg-primary text-primary-foreground border border-primary active:bg-surface-active active:text-ink active:border-border-bright"
+              : "bg-canvas text-ink border border-border-bright hover:bg-surface-hover active:bg-surface-active"
+          }`}
         >
           {executing ? (
             <Spinner data-icon="inline-start" size="xs" />
           ) : (
-            <Play data-icon="inline-start" className="w-2.5 h-2.5 fill-current" />
+            <Play
+              data-icon="inline-start"
+              className="w-[18px] h-[18px] shrink-0"
+              aria-hidden="true"
+            />
           )}
-          <span>Exec</span>
+          <span>{executing ? "Running..." : "Run"}</span>
         </button>
       </div>
     </section>
