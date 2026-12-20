@@ -67,7 +67,7 @@ export function App() {
       : 600;
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col text-slate-100 relative">
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-canvas text-ink relative">
       <TopBar />
 
       <div className="flex-1 min-h-0 flex relative overflow-hidden">
@@ -78,7 +78,7 @@ export function App() {
           <div
             aria-hidden="true"
             onClick={() => setSidebarOpen(false)}
-            className="md:hidden fixed inset-0 top-12 z-30 bg-black/60 backdrop-blur-[1px]"
+            className="md:hidden fixed inset-0 top-12 z-30 bg-black/70"
           />
         )}
 
@@ -86,14 +86,14 @@ export function App() {
         <div
           className={
             sidebarOpen
-              ? "fixed md:static inset-y-0 top-12 md:top-auto left-12 md:left-auto z-40 md:z-auto flex min-h-0 max-w-[calc(100vw-3rem)] md:max-w-none shadow-2xl md:shadow-none"
+              ? "fixed md:static inset-y-0 top-12 md:top-auto left-12 md:left-auto z-40 md:z-auto flex min-h-0 max-w-[calc(100vw-3rem)] md:max-w-none bg-sunken"
               : "hidden"
           }
         >
           <JobSidebar />
         </div>
 
-        <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-[#070a10]/60">
+        <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-canvas">
           {view === "mission_control" && (
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
@@ -120,15 +120,17 @@ export function App() {
                   }
                 }}
                 title="Drag to resize · Double-click to reset"
-                className={`group h-2 shrink-0 border-y border-[#1c2638] bg-[#0a0f18] hover:bg-[#121c2c] cursor-row-resize flex items-center justify-center transition-colors select-none ${
-                  draggingSplit ? "bg-sky-500/20 border-sky-500/50" : ""
+                className={`group h-2 shrink-0 border-y cursor-row-resize flex items-center justify-center transition-colors select-none ${
+                  draggingSplit
+                    ? "bg-midground/10 border-midground/30"
+                    : "border-border bg-sunken hover:bg-midground/[0.06] hover:border-border-bright"
                 }`}
               >
                 <span
                   className={`w-10 h-0.5 rounded-full transition-colors ${
                     draggingSplit
-                      ? "bg-sky-400"
-                      : "bg-[#2a3952] group-hover:bg-sky-400/70"
+                      ? "bg-midground/60"
+                      : "bg-midground/20 group-hover:bg-midground/45"
                   }`}
                 />
               </div>
@@ -157,9 +159,9 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 right-4 z-50 max-w-sm px-3.5 py-2 rounded-lg bg-[#101724]/95 backdrop-blur-md border border-sky-500/40 shadow-xl shadow-black/50 text-xs font-mono text-slate-100 flex items-center gap-2 pointer-events-none"
+          className="fixed bottom-4 right-4 z-50 max-w-sm px-3.5 py-2 rounded-md bg-surface-raised border border-border-bright text-xs font-mono text-ink flex items-center gap-2 pointer-events-none"
         >
-          <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" />
+          <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
           <span className="truncate">{toast}</span>
         </div>
       )}
