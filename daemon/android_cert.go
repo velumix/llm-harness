@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	_ "tailscale.com/feature/androidbin"
 	"tailscale.com/ipn/localapi"
 )
 

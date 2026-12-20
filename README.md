@@ -6,10 +6,16 @@ A private, Tailscale-only LLM & Termux shell harness running on an Android phone
 
 ```text
 llm-harness/
-├── daemon/                  # Go + tsnet HTTPS backend + SQLite (runs on Android/Termux)
+├── daemon/                  # Go + tsnet HTTPS backend + SQLite (runs on Android/Termux; also builds on Windows)
 │   ├── main.go              # REST API, Tailscale WhoIs auth, WSS log broker
 │   ├── store.go             # Pure-Go SQLite persistence (modernc.org/sqlite)
-│   ├── android_cert.go      # Enables tsnet ListenTLS ACME certs on GOOS=android
+│   ├── runner.go            # Shell job execution with streamed logs and cancellation
+│   ├── plugins.go           # Python 3 plugin engine and plugin discovery
+│   ├── antigravity.go       # Antigravity (agy) OAuth login, models, and chat streaming
+│   ├── system.go            # Host telemetry endpoint
+│   ├── android_cert.go      # Enables tsnet ListenTLS ACME certs on GOOS=android (Android-only)
+│   ├── proc_unix.go         # Process-group spawn/kill (non-Windows)
+│   ├── proc_windows.go      # Direct-child spawn/kill fallback (Windows)
 │   └── build-android.ps1    # One-command ARM64 Android PIE build & SSH deploy
 ├── portal/                  # Vite + React + TypeScript + Tailwind CSS Mission Control UI
 │   ├── index.html
@@ -41,6 +47,15 @@ npm run typecheck    # Strict TypeScript check
 npm run lint         # ESLint 9 check
 npm run test         # Vitest + React Testing Library suite
 npm run build        # Production build to portal/dist/
+```
+
+## Local Daemon Development (Windows/Linux)
+The daemon is no longer Android-only at build time: process-group handling lives in `proc_unix.go` / `proc_windows.go`, and the `androidbin` registration is confined to `android_cert.go` (`//go:build android`).
+```powershell
+cd daemon
+go vet ./...
+go test ./...
+go build -buildvcs=false -o harness-daemon.exe .   # -buildvcs=false avoids VCS stamping failures in multi-VCS checkouts
 ```
 
 ## Build & Deploy Phone Daemon (Windows → Android ARM64)
