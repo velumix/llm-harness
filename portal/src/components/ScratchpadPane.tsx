@@ -1,9 +1,46 @@
-import { AlertTriangle, Copy, Play, Sparkles, Square } from "lucide-react";
+import {
+  AlertTriangle,
+  Copy,
+  HardDrive,
+  Play,
+  Sparkles,
+  Square,
+  Terminal,
+} from "lucide-react";
 import { useMemo, type MouseEvent } from "react";
 import { copyToClipboard } from "../api";
 import { renderMarkdownSafe } from "../markdown";
 import { useApp } from "../store";
 import { formatDuration } from "../types";
+
+interface SuggestionPill {
+  label: string;
+  provider: string;
+  prompt: string;
+  icon: "sparkles" | "terminal" | "storage";
+}
+
+const EMPTY_SUGGESTIONS: SuggestionPill[] = [
+  {
+    label: "Test Echo",
+    provider: "echo",
+    prompt:
+      "Summarize this Pixel 7 Pro Tailscale architecture and verify Markdown streaming.",
+    icon: "sparkles",
+  },
+  {
+    label: "Phone Sysinfo",
+    provider: "shell",
+    prompt: "uname -a && uptime && df -h /data",
+    icon: "terminal",
+  },
+  {
+    label: "Storage & Memory",
+    provider: "shell",
+    prompt: "df -h /data && free -h",
+    icon: "storage",
+  },
+];
 
 export function ScratchpadPane() {
   const {
@@ -104,26 +141,31 @@ export function ScratchpadPane() {
     notify("Copied code block");
   };
 
+  const applySuggestion = (pill: SuggestionPill) => {
+    setComposerProvider(pill.provider);
+    setComposerPrompt(pill.prompt);
+  };
+
   return (
     <section
       aria-label="LLM Scratchpad"
-      className="flex-1 min-h-0 flex flex-col bg-[#090c12]"
+      className="flex-1 min-h-0 flex flex-col bg-canvas"
     >
       {/* Pane Header */}
-      <div className="h-9 shrink-0 px-3.5 bg-[#0c111a] border-b border-[#1c2638] flex items-center justify-between gap-2 select-none">
+      <div className="h-9 shrink-0 px-3.5 bg-surface border-b border-border flex items-center justify-between gap-2 select-none">
         <div className="flex items-center gap-2 min-w-0">
-          <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300 truncate">
+          <Sparkles className="w-3.5 h-3.5 text-ink-secondary shrink-0" />
+          <span className="label-display text-[11px] font-medium text-ink-secondary truncate">
             LLM Scratchpad
           </span>
           {selectedRunId && (
-            <span className="hidden sm:inline text-[11px] font-mono text-slate-500 truncate">
+            <span className="hidden sm:inline text-[11px] font-mono text-ink-muted truncate">
               {selectedRunId}
             </span>
           )}
           {isSelectedActive && (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/35 text-[10px] font-mono text-amber-300 shrink-0">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-accent/10 border border-accent/25 text-[10px] font-mono text-accent/90 shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-accent/70 motion-safe:animate-pulse" />
               <span>streaming</span>
             </span>
           )}
@@ -135,7 +177,7 @@ export function ScratchpadPane() {
               type="button"
               onClick={() => void cancelSelected()}
               aria-label="Stop active run"
-              className="flex items-center gap-1 px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/45 text-[11px] font-medium text-rose-300 cursor-pointer transition"
+              className="flex items-center gap-1 px-2 py-0.5 rounded-sm bg-error/10 hover:bg-error/20 border border-error/30 text-[11px] font-medium text-error cursor-pointer transition-colors"
             >
               <Square className="w-3 h-3" />
               <span>Stop</span>
@@ -152,78 +194,21 @@ export function ScratchpadPane() {
               }
             }}
             aria-label="Copy Markdown output"
-            className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#101724] hover:bg-[#172133] disabled:opacity-45 disabled:pointer-events-none border border-[#1c2638] hover:border-[#2c3d59] text-[11px] text-slate-300 cursor-pointer transition"
+            className="flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-raised hover:bg-surface-hover disabled:opacity-40 disabled:pointer-events-none border border-border hover:border-border-bright text-[11px] text-ink-secondary hover:text-ink cursor-pointer transition-colors"
           >
             <Copy className="w-3 h-3" />
             <span>Copy</span>
           </button>
 
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono border border-[#1c2638] bg-[#090d14] text-slate-400 tabular-nums">
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono border border-border-subtle bg-sunken text-ink-secondary tabular-nums">
             {statusBadge}
           </span>
         </div>
       </div>
 
-      {/* Composer Bar */}
-      <div className="shrink-0 p-3 bg-[#0b0f17] border-b border-[#1c2638] space-y-2">
-        <div className="flex items-center gap-2 flex-wrap">
-          <select
-            aria-label="Provider"
-            value={composerProvider}
-            onChange={(e) => setComposerProvider(e.target.value)}
-            className="bg-[#070a10] border border-[#1c2638] hover:border-[#2c3d59] focus:border-sky-500/70 focus:outline-none rounded-md px-2.5 py-1 text-xs text-slate-200 font-mono transition"
-          >
-            <option value="antigravity">Google Antigravity (OAuth)</option>
-            <option value="echo">Echo (Local Stream Test)</option>
-            <option value="anthropic">Anthropic (Claude)</option>
-            <option value="openai">OpenAI / Compatible</option>
-            <option value="gemini">Google Gemini</option>
-            <option value="shell">Termux Shell</option>
-          </select>
-
-          <input
-            type="text"
-            aria-label="Model"
-            list="scratchpad-model-options"
-            value={composerModel}
-            disabled={modelDisabled}
-            placeholder={modelPlaceholder}
-            onChange={(e) => setComposerModel(e.target.value)}
-            className="w-full sm:w-52 bg-[#070a10] disabled:opacity-45 border border-[#1c2638] hover:border-[#2c3d59] focus:border-sky-500/70 focus:outline-none rounded-md px-2.5 py-1 text-xs font-mono text-slate-200 placeholder:text-slate-500 transition"
-          />
-          <datalist id="scratchpad-model-options">
-            {modelSuggestions.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-
-          <div className="flex items-center gap-1.5 ml-auto flex-wrap">
-            <button
-              type="button"
-              onClick={() => {
-                setComposerProvider("echo");
-                setComposerPrompt(
-                  "Summarize this Pixel 7 Pro Tailscale architecture and verify Markdown streaming.",
-                );
-              }}
-              className="px-2 py-0.5 rounded-full text-[11px] bg-[#101724] hover:bg-[#172133] border border-[#1c2638] hover:border-[#2c3d59] text-slate-300 cursor-pointer transition"
-            >
-              Test Echo
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setComposerProvider("shell");
-                setComposerPrompt("uname -a && uptime && df -h /data");
-              }}
-              className="px-2 py-0.5 rounded-full text-[11px] bg-[#101724] hover:bg-[#172133] border border-[#1c2638] hover:border-[#2c3d59] text-slate-300 cursor-pointer transition"
-            >
-              Phone Sysinfo
-            </button>
-          </div>
-        </div>
-
-        <div className="flex gap-2 items-end">
+      {/* Composer Card (flat raised teal surface, cream hairline, transparent textarea, bottom-right cream primary fill) */}
+      <div className="shrink-0 px-3 sm:px-4 py-3 bg-canvas border-b border-border-subtle">
+        <div className="max-w-4xl mx-auto rounded-lg bg-surface-raised border border-border focus-within:border-border-bright focus-within:ring-1 focus-within:ring-accent/55 transition-colors">
           <textarea
             rows={2}
             aria-label="Prompt input"
@@ -236,19 +221,76 @@ export function ScratchpadPane() {
               }
             }}
             placeholder="Prompt an LLM or type a Termux command... (Ctrl+Enter to dispatch)"
-            className="flex-1 bg-[#070a10] border border-[#1c2638] hover:border-[#2c3d59] focus:border-sky-500/70 focus:outline-none rounded-lg px-3 py-2 text-xs font-mono text-slate-100 placeholder:text-slate-500 resize-y min-h-[54px] max-h-40 transition"
+            className="block w-full bg-transparent border-0 focus:outline-none focus-visible:shadow-none px-3.5 pt-3 pb-2 text-sm leading-relaxed font-sans text-ink placeholder:text-ink-muted resize-y min-h-[54px] max-h-40"
           />
 
-          <button
-            type="button"
-            onClick={submitAction}
-            disabled={!composerPrompt.trim()}
-            aria-label="Run prompt"
-            className="h-[54px] px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:pointer-events-none text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm shadow-emerald-950/50 cursor-pointer transition shrink-0"
-          >
-            <Play className="w-3.5 h-3.5" />
-            <span>Run</span>
-          </button>
+          {/* Internal Toolbar Row */}
+          <div className="px-2.5 py-2 border-t border-border-subtle flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap min-w-0 flex-1">
+              <select
+                aria-label="Provider"
+                value={composerProvider}
+                onChange={(e) => setComposerProvider(e.target.value)}
+                className="bg-transparent hover:bg-surface-hover border border-transparent hover:border-border-subtle rounded-md px-2 py-1 text-xs font-mono text-ink-secondary hover:text-ink focus:text-ink cursor-pointer transition-colors max-w-full"
+              >
+                <option value="antigravity" className="bg-surface-raised text-ink">
+                  Google Antigravity (OAuth)
+                </option>
+                <option value="echo" className="bg-surface-raised text-ink">
+                  Echo (Local Stream Test)
+                </option>
+                <option value="anthropic" className="bg-surface-raised text-ink">
+                  Anthropic (Claude)
+                </option>
+                <option value="openai" className="bg-surface-raised text-ink">
+                  OpenAI / Compatible
+                </option>
+                <option value="gemini" className="bg-surface-raised text-ink">
+                  Google Gemini
+                </option>
+                <option value="shell" className="bg-surface-raised text-ink">
+                  Termux Shell
+                </option>
+              </select>
+
+              <span
+                aria-hidden="true"
+                className="hidden sm:inline-block h-3.5 w-px bg-border-subtle shrink-0"
+              />
+
+              <input
+                type="text"
+                aria-label="Model"
+                list="scratchpad-model-options"
+                value={composerModel}
+                disabled={modelDisabled}
+                placeholder={modelPlaceholder}
+                onChange={(e) => setComposerModel(e.target.value)}
+                className="w-44 sm:w-52 bg-transparent hover:bg-surface-hover focus:bg-sunken/70 disabled:opacity-40 disabled:pointer-events-none border border-transparent hover:border-border-subtle focus:border-border rounded-md px-2 py-1 text-xs font-mono text-ink-secondary focus:text-ink placeholder:text-ink-muted transition-colors"
+              />
+              <datalist id="scratchpad-model-options">
+                {modelSuggestions.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 ml-auto">
+              <span className="hidden md:inline text-[10px] font-mono text-ink-muted select-none">
+                Ctrl+Enter
+              </span>
+              <button
+                type="button"
+                onClick={submitAction}
+                disabled={!composerPrompt.trim()}
+                aria-label="Run prompt"
+                className="h-7 px-3 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground disabled:bg-surface-hover disabled:text-ink-muted disabled:border disabled:border-border-subtle disabled:pointer-events-none text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              >
+                <Play className="w-3 h-3 fill-current" />
+                <span>Run</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -257,12 +299,14 @@ export function ScratchpadPane() {
         {hasError && (
           <div
             role="alert"
-            className="max-w-4xl mx-auto rounded-lg bg-rose-500/10 border border-rose-500/40 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-rose-200"
+            className="max-w-4xl mx-auto rounded-lg bg-error/10 border border-error/30 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-ink"
           >
-            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <AlertTriangle className="w-4 h-4 text-error shrink-0 mt-0.5" />
             <div className="min-w-0 space-y-0.5">
-              <div className="font-semibold text-rose-300">Run Failed</div>
-              <div className="font-mono text-[11px] break-words text-rose-200/90">
+              <div className="label-display text-[11px] font-medium text-error">
+                Run Failed
+              </div>
+              <div className="font-mono text-[11px] break-words text-ink-secondary">
                 {errorMessage}
               </div>
             </div>
@@ -271,44 +315,68 @@ export function ScratchpadPane() {
 
         {!renderedMd ? (
           isSelectedActive ? (
-            <div className="max-w-4xl mx-auto rounded-xl bg-[#0c111a] border border-[#1c2638] p-5 shadow-lg shadow-black/20">
+            <div className="max-w-4xl mx-auto rounded-lg bg-surface border border-border p-4 sm:p-5">
               {selectedRun && (
-                <div className="mb-3 pb-2.5 border-b border-[#1c2638] flex items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
-                  <span className="truncate text-slate-300">{selectedRun.prompt}</span>
-                  <span className="shrink-0 text-sky-400">
+                <div className="mb-3 pb-2.5 border-b border-border-subtle flex items-center justify-between gap-2 text-[11px] font-mono text-ink-muted">
+                  <span className="truncate text-ink-secondary">
+                    {selectedRun.prompt}
+                  </span>
+                  <span className="shrink-0 text-ink-muted">
                     {selectedRun.provider} · {selectedRun.model}
                   </span>
                 </div>
               )}
-              <div className="flex items-center gap-2 text-xs font-mono text-slate-400">
-                <span className="inline-block w-2 h-4 bg-sky-400/80 animate-pulse rounded-xs" />
+              <div className="flex items-center gap-2 text-xs font-mono text-ink-secondary">
+                <span className="inline-block w-1.5 h-4 bg-accent/35 motion-safe:animate-pulse rounded-[1px]" />
                 <span>Waiting for first streamed token from Pixel 7 Pro...</span>
               </div>
             </div>
           ) : (
-            <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto gap-2.5 py-8">
-              <div className="w-11 h-11 rounded-xl bg-[#0c111a] border border-[#1c2638] flex items-center justify-center text-sky-400 shadow-lg shadow-black/30">
-                <Sparkles className="w-5 h-5" />
-              </div>
-              <p className="text-sm font-semibold text-slate-200">
+            <div className="h-full flex flex-col items-center justify-center text-center max-w-lg mx-auto gap-3 py-8 px-2">
+              <h2 className="label-display text-lg font-medium text-ink">
                 LLM Scratchpad Ready
-              </p>
-              <p className="text-xs text-slate-400 leading-relaxed">
+              </h2>
+              <p className="text-xs text-ink-muted leading-relaxed max-w-md">
                 Stream live syntax-highlighted Markdown responses from Google
                 Antigravity, Anthropic, OpenAI/Ollama, Gemini, Python plugins, or
                 local Echo directly through your Pixel 7 Pro over Tailscale HTTPS.
               </p>
-              <p className="text-[11px] font-mono text-slate-500">
-                Press <span className="text-slate-300">Ctrl+Enter</span> to dispatch
+
+              <div className="flex items-center justify-center gap-2 flex-wrap pt-1">
+                {EMPTY_SUGGESTIONS.map((pill) => (
+                  <button
+                    key={pill.label}
+                    type="button"
+                    onClick={() => applySuggestion(pill)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface hover:bg-surface-hover border border-border hover:border-border-bright text-xs text-ink-secondary hover:text-ink cursor-pointer transition-colors"
+                  >
+                    {pill.icon === "sparkles" && (
+                      <Sparkles className="w-3.5 h-3.5 text-ink-muted shrink-0" />
+                    )}
+                    {pill.icon === "terminal" && (
+                      <Terminal className="w-3.5 h-3.5 text-ink-muted shrink-0" />
+                    )}
+                    {pill.icon === "storage" && (
+                      <HardDrive className="w-3.5 h-3.5 text-ink-muted shrink-0" />
+                    )}
+                    <span>{pill.label}</span>
+                  </button>
+                ))}
+              </div>
+
+              <p className="text-[11px] font-mono text-ink-muted pt-1">
+                Press <span className="text-ink-secondary">Ctrl+Enter</span> to dispatch
               </p>
             </div>
           )
         ) : (
-          <div className="max-w-4xl mx-auto rounded-xl bg-[#0c111a] border border-[#1c2638] p-4 sm:p-5 shadow-lg shadow-black/25">
+          <div className="max-w-4xl mx-auto rounded-lg bg-surface border border-border p-4 sm:p-5">
             {selectedRun && (
-              <div className="mb-3 pb-2.5 border-b border-[#1c2638] flex items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
-                <span className="truncate text-slate-300">{selectedRun.prompt}</span>
-                <span className="shrink-0 text-sky-400">
+              <div className="mb-3 pb-2.5 border-b border-border-subtle flex items-center justify-between gap-2 text-[11px] font-mono text-ink-muted">
+                <span className="truncate text-ink-secondary">
+                  {selectedRun.prompt}
+                </span>
+                <span className="shrink-0 text-ink-muted">
                   {selectedRun.provider} · {selectedRun.model}
                 </span>
               </div>
@@ -321,9 +389,9 @@ export function ScratchpadPane() {
             {isSelectedActive && (
               <div
                 aria-label="Streaming response in progress"
-                className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-mono text-sky-400"
+                className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] font-mono text-accent/75"
               >
-                <span className="inline-block w-2 h-3.5 bg-sky-400 animate-pulse rounded-xs" />
+                <span className="inline-block w-1.5 h-3.5 bg-accent/35 motion-safe:animate-pulse rounded-[1px]" />
                 <span>streaming...</span>
               </div>
             )}
