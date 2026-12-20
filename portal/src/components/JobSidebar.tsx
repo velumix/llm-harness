@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Plus,
   RefreshCw,
   RotateCcw,
   Search,
@@ -9,21 +10,47 @@ import {
 import { useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { useApp } from "../store";
-import { formatDuration, shortTime, type Run, type StatusFilter } from "../types";
+import { formatDuration, shortTime, type Run } from "../types";
 import { Skeleton, Spinner } from "./ui/motion";
 
 const PRESS_FILL =
   "transition-colors duration-[var(--motion-duration-instant)] ease-snappy motion-reduce:transition-none";
 
-const FILTERS: { id: StatusFilter; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "active", label: "Active" },
-  { id: "done", label: "Done" },
-  { id: "failed", label: "Failed" },
+type DateBucketId = "today" | "yesterday" | "previous-7-days" | "older";
+
+const DATE_GROUPS: { id: DateBucketId; label: string }[] = [
+  { id: "today", label: "Today" },
+  { id: "yesterday", label: "Yesterday" },
+  { id: "previous-7-days", label: "Previous 7 days" },
+  { id: "older", label: "Older" },
 ];
 
-function isActiveStatus(status: Run["status"]): boolean {
-  return status === "running" || status === "queued";
+function getDateBucket(createdAt: string, now: Date): DateBucketId {
+  const parsed = Date.parse(createdAt);
+  if (!createdAt || Number.isNaN(parsed)) return "older";
+
+  const startOfToday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  ).getTime();
+  if (parsed >= startOfToday) return "today";
+
+  const startOfYesterday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - 1,
+  ).getTime();
+  if (parsed >= startOfYesterday) return "yesterday";
+
+  const startOfPrev7 = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - 7,
+  ).getTime();
+  if (parsed >= startOfPrev7) return "previous-7-days";
+
+  return "older";
 }
 
 function getRunStateMeta(status: Run["status"]): {
@@ -34,7 +61,7 @@ function getRunStateMeta(status: Run["status"]): {
     return { symbol: "✓", inkCls: "text-success" };
   }
   if (status === "running" || status === "streaming") {
-    return { symbol: "▶", inkCls: "text-ink" };
+    return { symbol: "▶", inkCls: "text-accent" };
   }
   if (status === "queued" || status === "connecting") {
     return { symbol: "□", inkCls: "text-ink-secondary" };
@@ -61,10 +88,9 @@ export function JobSidebar() {
     refreshRuns,
     searchQuery,
     setSearchQuery,
-    statusFilter,
-    setStatusFilter,
     selectedRunId,
     openRunStream,
+    clearSelection,
     deleteRun,
     setComposerProvider,
     setComposerModel,
@@ -75,87 +101,39 @@ export function JobSidebar() {
   const [refreshing, setRefreshing] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const filterCounts = useMemo(() => {
-    let active = 0;
-    let done = 0;
-    let failed = 0;
-    for (const r of runs) {
-      if (isActiveStatus(r.status)) active += 1;
-      else if (r.status === "done") done += 1;
-      else if (r.status === "failed" || r.status === "cancelled") failed += 1;
-    }
-    return {
-      all: runs.length,
-      active,
-      done,
-      failed,
-    } satisfies Record<StatusFilter, number>;
-  }, [runs]);
-
-  const filteredRuns = useMemo(() => {
-    return runs.filter((r) => {
-      switch (statusFilter) {
-        case "all":
-          return true;
-        case "active":
-          return isActiveStatus(r.status);
-        case "done":
-          return r.status === "done";
-        case "failed":
-          return r.status === "failed" || r.status === "cancelled";
-      }
-    });
-  }, [runs, statusFilter]);
-
   const groupedSections = useMemo(() => {
-    if (filteredRuns.length === 0) return [];
-    if (statusFilter === "all") {
-      const inProgress = filteredRuns.filter((r) => isActiveStatus(r.status));
-      const history = filteredRuns.filter((r) => !isActiveStatus(r.status));
-      if (inProgress.length > 0 && history.length > 0) {
-        return [
-          { id: "in-progress", label: "Active", items: inProgress },
-          { id: "history", label: "History", items: history },
-        ];
-      }
-    }
-    const labelMap: Record<StatusFilter, string> = {
-      all: "Recent runs",
-      active: "Active",
-      done: "Done",
-      failed: "Failed",
+    if (runs.length === 0) return [];
+    const now = new Date();
+    const buckets: Record<DateBucketId, Run[]> = {
+      today: [],
+      yesterday: [],
+      "previous-7-days": [],
+      older: [],
     };
-    return [{ id: statusFilter, label: labelMap[statusFilter], items: filteredRuns }];
-  }, [filteredRuns, statusFilter]);
+    for (const run of runs) {
+      buckets[getDateBucket(run.created_at, now)].push(run);
+    }
+    return DATE_GROUPS.filter((group) => buckets[group.id].length > 0).map(
+      (group) => ({
+        id: group.id,
+        label: group.label,
+        items: buckets[group.id],
+      }),
+    );
+  }, [runs]);
 
   if (!sidebarOpen) return null;
 
-  const hasFiltersActive = statusFilter !== "all" || searchQuery.trim().length > 0;
+  const hasSearchActive = searchQuery.trim().length > 0;
   const loadError = healthErr || runsErr;
   const isInitialLoading =
     initialRunsPending &&
     runs.length === 0 &&
     !loadError &&
-    !searchQuery.trim();
+    !hasSearchActive;
   const showSkeletons = isInitialLoading || (refreshing && runs.length === 0);
   const showLoadError =
-    !showSkeletons &&
-    filteredRuns.length === 0 &&
-    runs.length === 0 &&
-    Boolean(loadError);
-
-  const summaryText =
-    filterCounts.failed > 0
-      ? `${filterCounts.failed} failed`
-      : filterCounts.active > 0
-        ? `${filterCounts.active} active`
-        : `${filteredRuns.length}`;
-  const summaryTone =
-    filterCounts.failed > 0
-      ? "text-error"
-      : filterCounts.active > 0
-        ? "text-ink"
-        : "text-ink-muted";
+    !showSkeletons && runs.length === 0 && Boolean(loadError);
 
   const handleRefresh = async () => {
     if (refreshing) return;
@@ -168,8 +146,23 @@ export function JobSidebar() {
   };
 
   const closeOverlay = () => {
-    const overlay = window.matchMedia?.("(width < 50rem)")?.matches ?? window.innerWidth < 800;
+    const overlay =
+      window.matchMedia?.("(width < 50rem)")?.matches ??
+      window.innerWidth < 800;
     if (overlay) setSidebarOpen(false);
+  };
+
+  const handleNewChat = () => {
+    flushSync(() => {
+      if (view !== "mission_control" && view !== "scratchpad_only") {
+        setView("scratchpad_only");
+      }
+      clearSelection();
+      closeOverlay();
+    });
+    const editor = document.getElementById("scratchpad-prompt");
+    editor?.scrollIntoView?.({ block: "nearest" });
+    editor?.focus();
   };
 
   const handleSelectRun = (runId: string) => {
@@ -185,7 +178,9 @@ export function JobSidebar() {
         setView("scratchpad_only");
       }
       closeOverlay();
-      setComposerProvider(run.mode === "shell" ? "shell" : run.provider || "echo");
+      setComposerProvider(
+        run.mode === "shell" ? "shell" : run.provider || "echo",
+      );
       setComposerModel(run.model || "");
       setComposerPrompt(run.prompt);
     });
@@ -207,35 +202,40 @@ export function JobSidebar() {
 
   return (
     <aside
-      aria-label="Job Queue Sidebar"
+      aria-label="Chats"
       className="w-full md:w-72 max-w-full h-full shrink-0 bg-canvas md:border-r md:border-border flex flex-col min-h-0"
     >
-      {/* Queue Header */}
+      {/* Chats Header */}
       <div className="min-h-12 shrink-0 px-3 bg-surface border-b border-border flex items-center justify-between gap-2 select-none">
-        <h2 className="text-section text-ink truncate">Runs</h2>
+        <h2 className="text-section text-ink truncate">Chats</h2>
         <div className="flex items-center gap-1 shrink-0">
-          <span className={`font-mono text-meta font-semibold tabular-nums pr-1 ${summaryTone}`}>
-            {summaryText}
-          </span>
+          {runs.length > 0 && (
+            <span className="font-mono text-meta font-semibold tabular-nums pr-1 text-ink-muted">
+              {runs.length}
+            </span>
+          )}
           <button
             type="button"
             onClick={() => void handleRefresh()}
             disabled={refreshing}
             aria-busy={refreshing || undefined}
-            aria-label="Refresh runs"
-            title="Refresh run queue"
+            aria-label="Refresh chats"
+            title="Refresh chats"
             className={`min-h-11 min-w-11 md:min-h-8 md:min-w-8 flex items-center justify-center rounded-sm text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active cursor-pointer disabled:cursor-not-allowed ${PRESS_FILL}`}
           >
             {refreshing ? (
               <Spinner size="sm" data-icon="inline-start" />
             ) : (
-              <RefreshCw className="w-[18px] h-[18px] md:w-4 md:h-4" aria-hidden="true" />
+              <RefreshCw
+                className="w-[18px] h-[18px] md:w-4 md:h-4"
+                aria-hidden="true"
+              />
             )}
           </button>
           <button
             type="button"
             onClick={() => setSidebarOpen(false)}
-            aria-label="Close job queue sidebar"
+            aria-label="Close chats sidebar"
             className={`md:hidden min-h-11 min-w-11 flex items-center justify-center rounded-sm text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active cursor-pointer ${PRESS_FILL}`}
           >
             <X className="w-[18px] h-[18px]" aria-hidden="true" />
@@ -243,8 +243,18 @@ export function JobSidebar() {
         </div>
       </div>
 
-      {/* Search + Plain Underlined Status Filters */}
-      <div className="px-3 pt-2 bg-surface border-b border-border space-y-2 shrink-0">
+      {/* New Chat + Search */}
+      <div className="px-3 py-2 bg-surface border-b border-border space-y-2 shrink-0">
+        <button
+          type="button"
+          onClick={handleNewChat}
+          aria-label="New chat"
+          className={`w-full min-h-11 px-3 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-ink inline-flex items-center justify-center gap-1.5 cursor-pointer ${PRESS_FILL}`}
+        >
+          <Plus className="w-4 h-4 text-ink-secondary shrink-0" aria-hidden="true" />
+          <span>New chat</span>
+        </button>
+
         <div className="relative">
           <Search
             className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none"
@@ -252,10 +262,10 @@ export function JobSidebar() {
           />
           <input
             type="search"
-            aria-label="Search runs"
+            aria-label="Search chats"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter runs, prompts, models..."
+            placeholder="Search chats..."
             className={`w-full min-h-11 md:min-h-9 bg-canvas border border-input hover:border-ink-secondary rounded-sm pl-8 text-entry md:text-action font-normal text-ink placeholder:text-ink-muted ${PRESS_FILL} ${
               searchQuery ? "pr-11 md:pr-8" : "pr-3"
             }`}
@@ -271,70 +281,28 @@ export function JobSidebar() {
             </button>
           )}
         </div>
-
-        <div
-          role="group"
-          aria-label="Filter runs by status"
-          className="flex items-stretch gap-1 -mx-3 px-3 overflow-x-auto"
-        >
-          {FILTERS.map((f) => {
-            const active = statusFilter === f.id;
-            const count = filterCounts[f.id];
-            return (
-              <button
-                key={f.id}
-                type="button"
-                aria-label={f.label}
-                aria-pressed={active}
-                onClick={() => setStatusFilter(f.id)}
-                className={`inline-flex items-center gap-1 min-h-11 md:min-h-9 px-2 rounded-none border-b-2 text-action shrink-0 cursor-pointer ${PRESS_FILL} ${
-                  active
-                    ? "border-b-accent text-ink"
-                    : "border-b-transparent text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active"
-                }`}
-              >
-                <span>{f.label}</span>
-                {count > 0 && (
-                  <span
-                    aria-hidden="true"
-                    className={`font-mono text-meta tabular-nums ${
-                      active ? "text-ink-secondary" : "text-ink-muted"
-                    }`}
-                  >
-                    {count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
       </div>
 
-      {/* Run Register */}
+      {/* Chat Register */}
       <div className="flex-1 min-h-0 overflow-y-auto">
         {showSkeletons ? (
-          <div
-            role="status"
-            aria-busy="true"
-            aria-label="Loading runs"
-          >
+          <div role="status" aria-busy="true" aria-label="Loading chats">
             <p className="px-3 py-2 border-b border-border font-mono text-meta text-ink-secondary">
-              Loading runs
+              Loading chats
             </p>
             {[0, 1, 2].map((idx) => (
               <div
                 key={idx}
-                className="min-h-[60px] px-3 py-2.5 border-b border-border border-l-[3px] border-l-transparent grid grid-cols-[8ch_minmax(0,1fr)] gap-x-2 gap-y-2 items-center"
+                className="min-h-[60px] px-3 py-2.5 border-b border-border border-l-[3px] border-l-transparent flex flex-col gap-2"
               >
-                <Skeleton variant="text" className="h-3.5 w-16 rounded-none border-0" />
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Skeleton variant="text" className="h-3.5 w-3 rounded-none border-0 shrink-0" />
+                  <Skeleton variant="text" className="h-4 w-4/5 rounded-none border-0" />
+                </div>
+                <div className="pl-5 flex items-center justify-between gap-2">
                   <Skeleton variant="text" className="h-3.5 w-16 rounded-none border-0" />
                   <Skeleton variant="text" className="h-3.5 w-14 rounded-none border-0" />
                 </div>
-                <Skeleton
-                  variant="text"
-                  className="col-start-2 h-4 w-4/5 rounded-none border-0"
-                />
               </div>
             ))}
           </div>
@@ -349,7 +317,7 @@ export function JobSidebar() {
                 aria-hidden="true"
               />
               <div className="min-w-0 space-y-1">
-                <p className="text-action text-ink">Could not load runs</p>
+                <p className="text-action text-ink">Could not load chats</p>
                 <p className="font-mono text-meta text-error break-words">
                   {loadError}
                 </p>
@@ -370,26 +338,23 @@ export function JobSidebar() {
               <span>Retry</span>
             </button>
           </div>
-        ) : filteredRuns.length === 0 ? (
+        ) : runs.length === 0 ? (
           <div className="px-3 py-4 border-b border-border text-left space-y-2">
             <p className="text-action text-ink">
-              {hasFiltersActive ? "No matching runs" : "No runs recorded yet"}
+              {hasSearchActive ? "No matching chats" : "No chats yet"}
             </p>
             <p className="text-meta font-sans text-ink-secondary">
-              {hasFiltersActive
-                ? "Clear the search query or switch the status filter."
+              {hasSearchActive
+                ? "Try a different search query or clear search."
                 : "Submit a prompt in Pad or a shell command in Logs."}
             </p>
-            {hasFiltersActive && (
+            {hasSearchActive && (
               <button
                 type="button"
-                onClick={() => {
-                  setStatusFilter("all");
-                  if (searchQuery) setSearchQuery("");
-                }}
+                onClick={() => setSearchQuery("")}
                 className={`inline-flex items-center min-h-11 px-3 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-ink cursor-pointer ${PRESS_FILL}`}
               >
-                Reset filters
+                Clear search
               </button>
             )}
           </div>
@@ -425,70 +390,72 @@ export function JobSidebar() {
                       <button
                         type="button"
                         aria-current={isSelected ? "true" : undefined}
-                        aria-label={`Select run ${providerLabel}: ${run.prompt}`}
+                        aria-label={`Select chat ${providerLabel}: ${run.prompt}`}
                         onClick={() => handleSelectRun(run.id)}
-                        className={`w-full min-h-[60px] text-left px-3 py-2.5 border-l-[3px] rounded-none cursor-pointer grid grid-cols-[8ch_minmax(0,1fr)] gap-x-2 gap-y-1 items-baseline ${PRESS_FILL} ${
+                        className={`w-full min-h-[60px] text-left px-3 py-2.5 border-l-[3px] rounded-none cursor-pointer flex flex-col gap-1 ${PRESS_FILL} ${
                           isSelected
                             ? "border-l-accent bg-surface-active text-ink"
                             : "border-l-transparent bg-canvas text-ink-secondary hover:bg-surface-hover hover:text-ink active:bg-surface-active"
                         }`}
                       >
-                        <span
-                          title={run.created_at || undefined}
-                          className="font-mono text-meta text-ink-muted tabular-nums"
-                        >
-                          {shortTime(run.created_at)}
-                        </span>
-
-                        <span className="flex items-baseline justify-between gap-2 min-w-0">
-                          <span className="font-mono text-meta text-ink truncate">
-                            {providerLabel}
-                          </span>
+                        <span className="flex items-start gap-2 min-w-0 w-full">
                           <span
-                            className={`font-mono text-meta font-semibold shrink-0 inline-flex items-center gap-1 ${stateMeta.inkCls}`}
+                            title={run.status}
+                            className={`font-mono text-meta font-semibold leading-snug shrink-0 w-3 text-center ${stateMeta.inkCls}`}
                           >
                             <span aria-hidden="true">{stateMeta.symbol}</span>
-                            <span>{run.status}</span>
+                            <span className="sr-only">{run.status}</span>
+                          </span>
+                          <span
+                            className={`min-w-0 flex-1 text-action font-normal leading-snug line-clamp-2 break-words ${
+                              isSelected
+                                ? "text-ink"
+                                : "text-ink-secondary group-hover:text-ink"
+                            }`}
+                          >
+                            {run.prompt}
                           </span>
                         </span>
 
-                        <span
-                          className={`col-start-2 text-action font-normal leading-snug line-clamp-2 break-words ${
-                            isSelected
-                              ? "text-ink"
-                              : "text-ink-secondary group-hover:text-ink"
-                          }`}
-                        >
-                          {run.prompt}
-                        </span>
-
-                        {showDetailLine && (
-                          <span className="col-start-2 flex items-center gap-2 font-mono text-meta text-ink-muted tabular-nums min-w-0">
-                            {run.model && run.model !== providerLabel && (
-                              <span className="truncate">{run.model}</span>
-                            )}
-                            {dur && <span className="shrink-0">{dur}</span>}
+                        <span className="pl-5 flex items-center justify-between gap-2 font-mono text-meta text-ink-muted tabular-nums min-w-0 w-full">
+                          <span className="truncate">
+                            {providerLabel}
+                            {showDetailLine &&
+                            run.model &&
+                            run.model !== providerLabel
+                              ? ` · ${run.model}`
+                              : ""}
+                            {showDetailLine && dur ? ` · ${dur}` : ""}
                           </span>
-                        )}
+                          <span
+                            title={run.created_at || undefined}
+                            className="shrink-0"
+                          >
+                            {shortTime(run.created_at)}
+                          </span>
+                        </span>
                       </button>
 
                       {/* Actions outside selection button: dedicated touch row when selected, desktop hover/focus bar otherwise */}
                       {isSelected ? (
-                        <div className="border-l-[3px] border-l-accent bg-surface-active border-t border-border pl-[calc(0.75rem+8ch+0.5rem)] pr-3 py-1.5 flex items-center gap-2">
+                        <div className="border-l-[3px] border-l-accent bg-surface-active border-t border-border pl-8 pr-3 py-1.5 flex items-center gap-2">
                           <button
                             type="button"
-                            aria-label="Load run into composer"
-                            title="Load into composer"
+                            aria-label="Load chat into composer"
+                            title="Load chat into composer"
                             onClick={() => handleLoadRun(run)}
                             className={`inline-flex items-center gap-1.5 min-h-11 px-2.5 rounded-sm border border-border-bright bg-canvas hover:bg-surface-hover active:bg-surface-active text-action text-ink cursor-pointer ${PRESS_FILL}`}
                           >
-                            <RefreshCw className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />
+                            <RefreshCw
+                              className="w-3.5 h-3.5 text-ink-secondary"
+                              aria-hidden="true"
+                            />
                             <span>Load</span>
                           </button>
                           <button
                             type="button"
-                            aria-label="Delete run"
-                            title="Delete run"
+                            aria-label="Delete chat"
+                            title="Delete chat"
                             disabled={isDeleting}
                             aria-busy={isDeleting || undefined}
                             onClick={() => void handleDeleteRun(run.id)}
@@ -497,7 +464,10 @@ export function JobSidebar() {
                             {isDeleting ? (
                               <Spinner size="xs" data-icon="inline-start" />
                             ) : (
-                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              <Trash2
+                                className="w-3.5 h-3.5"
+                                aria-hidden="true"
+                              />
                             )}
                             <span>Delete</span>
                           </button>
@@ -512,8 +482,8 @@ export function JobSidebar() {
                         >
                           <button
                             type="button"
-                            aria-label="Load run into composer"
-                            title="Load into composer"
+                            aria-label="Load chat into composer"
+                            title="Load chat into composer"
                             onClick={() => handleLoadRun(run)}
                             className={`h-7 px-2 inline-flex items-center gap-1 rounded-sm text-meta font-mono text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active cursor-pointer ${PRESS_FILL}`}
                           >
@@ -522,8 +492,8 @@ export function JobSidebar() {
                           </button>
                           <button
                             type="button"
-                            aria-label="Delete run"
-                            title="Delete run"
+                            aria-label="Delete chat"
+                            title="Delete chat"
                             disabled={isDeleting}
                             aria-busy={isDeleting || undefined}
                             onClick={() => void handleDeleteRun(run.id)}

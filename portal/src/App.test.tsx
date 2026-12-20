@@ -58,6 +58,17 @@ function createDaemonMock() {
     has_gemini_key: false,
   };
 
+  const now = new Date();
+  const localDayIso = (daysAgo: number, hour = 0, minute = 5) =>
+    new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - daysAgo,
+      hour,
+      minute,
+      0,
+    ).toISOString();
+
   const runs: Run[] = [
     {
       id: "run-done",
@@ -67,7 +78,7 @@ function createDaemonMock() {
       status: "done",
       prompt: "Finished echo prompt",
       duration_ms: 420,
-      created_at: "2026-12-19T05:00:00Z",
+      created_at: localDayIso(0, 0, 5),
     },
     {
       id: "run-active",
@@ -77,7 +88,7 @@ function createDaemonMock() {
       status: "running",
       prompt: "Active tail logs",
       duration_ms: 0,
-      created_at: "2026-12-19T05:01:00Z",
+      created_at: localDayIso(1, 12, 0),
     },
     {
       id: "run-fail",
@@ -88,7 +99,17 @@ function createDaemonMock() {
       prompt: "Failed anthropic run",
       error: "missing key",
       duration_ms: 15,
-      created_at: "2026-12-19T05:02:00Z",
+      created_at: localDayIso(3, 12, 0),
+    },
+    {
+      id: "run-older",
+      mode: "llm",
+      provider: "openai",
+      model: "gpt-4o-mini",
+      status: "done",
+      prompt: "Older archive prompt",
+      duration_ms: 90,
+      created_at: localDayIso(14, 12, 0),
     },
   ];
 
@@ -315,7 +336,7 @@ describe("App Mission Control integration", () => {
     vi.restoreAllMocks();
   });
 
-  it("displays TopBar health, isolates draft Daemon URL, filters JobSidebar, and surfaces delete errors", async () => {
+  it("displays TopBar health, isolates draft Daemon URL, groups Chats by date, supports New chat, and surfaces delete errors", async () => {
     const { recordedRequests } = createDaemonMock();
     const user = userEvent.setup();
 
@@ -339,27 +360,85 @@ describe("App Mission Control integration", () => {
       recordedRequests.some((r) => String(r.path).includes("draft-only")),
     ).toBe(false);
 
-    const sidebar = screen.getByLabelText("Job Queue Sidebar");
-    expect(within(sidebar).getByText("Finished echo prompt")).toBeInTheDocument();
-    expect(within(sidebar).getByText("Active tail logs")).toBeInTheDocument();
-    expect(within(sidebar).getByText("Failed anthropic run")).toBeInTheDocument();
+    // ActivityRail exposes Chats sidebar toggle labels
+    const railToggle = screen.getByRole("button", {
+      name: "Collapse Chats Sidebar",
+    });
+    expect(railToggle).toHaveAttribute(
+      "title",
+      "Hide Chats Sidebar (Ctrl+B)",
+    );
+    expect(railToggle).toHaveTextContent("Chats");
 
-    await user.click(within(sidebar).getByRole("button", { name: "Done" }));
-    expect(within(sidebar).getByText("Finished echo prompt")).toBeInTheDocument();
-    expect(within(sidebar).queryByText("Active tail logs")).not.toBeInTheDocument();
+    const sidebar = screen.getByLabelText("Chats");
+    expect(
+      within(sidebar).getByRole("heading", { name: "Chats" }),
+    ).toBeInTheDocument();
 
-    await user.click(within(sidebar).getByRole("button", { name: "Failed" }));
-    expect(within(sidebar).getByText("Failed anthropic run")).toBeInTheDocument();
-    expect(within(sidebar).queryByText("Finished echo prompt")).not.toBeInTheDocument();
+    // Legacy status filter chips are removed in favor of local-time date groups
+    expect(
+      within(sidebar).queryByRole("button", { name: "All" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(sidebar).queryByRole("button", { name: "Active" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(sidebar).queryByRole("button", { name: "Done" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(sidebar).queryByRole("button", { name: "Failed" }),
+    ).not.toBeInTheDocument();
 
-    const deleteBtns = within(sidebar).getAllByRole("button", { name: "Delete run" });
-    await user.click(deleteBtns[0]);
+    const todayGroup = within(sidebar).getByRole("region", { name: "Today" });
+    const yesterdayGroup = within(sidebar).getByRole("region", {
+      name: "Yesterday",
+    });
+    const prev7Group = within(sidebar).getByRole("region", {
+      name: "Previous 7 days",
+    });
+    const olderGroup = within(sidebar).getByRole("region", { name: "Older" });
+
+    expect(
+      within(todayGroup).getByText("Finished echo prompt"),
+    ).toBeInTheDocument();
+    expect(
+      within(yesterdayGroup).getByText("Active tail logs"),
+    ).toBeInTheDocument();
+    expect(
+      within(prev7Group).getByText("Failed anthropic run"),
+    ).toBeInTheDocument();
+    expect(
+      within(olderGroup).getByText("Older archive prompt"),
+    ).toBeInTheDocument();
+
+    // New chat deselects current chat, focuses #scratchpad-prompt, and stays deselected on Refresh
+    const newChatBtn = within(sidebar).getByRole("button", {
+      name: "New chat",
+    });
+    await user.click(newChatBtn);
+    expect(screen.getByLabelText("Prompt input")).toHaveFocus();
+    expect(await screen.findByText("No run selected")).toBeInTheDocument();
+    expect(
+      within(todayGroup).getByRole("button", {
+        name: /Select chat echo: Finished echo prompt/,
+      }),
+    ).not.toHaveAttribute("aria-current", "true");
+
+    await user.click(
+      within(sidebar).getByRole("button", { name: "Refresh chats" }),
+    );
+    expect(screen.getByText("No run selected")).toBeInTheDocument();
+
+    // Delete chat surfaces exact backend failure toast
+    const failDeleteBtn = within(prev7Group).getByRole("button", {
+      name: "Delete chat",
+    });
+    await user.click(failDeleteBtn);
     expect(
       await screen.findByText(/Delete failed: HTTP 500: sqlite busy/i),
     ).toBeInTheDocument();
 
-    await user.click(within(sidebar).getByRole("button", { name: "All" }));
-    const searchInput = within(sidebar).getByLabelText("Search runs");
+    const searchInput = within(sidebar).getByLabelText("Search chats");
     await user.type(searchInput, "Finished");
     await waitFor(() => {
       expect(
@@ -622,6 +701,12 @@ describe("App Mission Control integration", () => {
     const paletteDialog = await screen.findByRole("dialog", {
       name: "Command Palette",
     });
+    expect(
+      within(paletteDialog).getByText("Toggle Chats Sidebar"),
+    ).toBeInTheDocument();
+    expect(
+      within(paletteDialog).getByText("LLM Scratchpad + Termux Console + Chats"),
+    ).toBeInTheDocument();
     const paletteInput = within(paletteDialog).getByLabelText("Search commands");
     await user.type(paletteInput, "sys-audit");
     await user.keyboard("{Enter}");
@@ -780,9 +865,9 @@ describe("App Mission Control integration", () => {
     );
 
     // JobSidebar displays skeleton rows while initial /api/runs fetch is pending
-    const sidebar = screen.getByLabelText("Job Queue Sidebar");
+    const sidebar = screen.getByLabelText("Chats");
     const loadingRegion = within(sidebar).getByRole("status", {
-      name: "Loading runs",
+      name: "Loading chats",
     });
     expect(loadingRegion).toHaveAttribute("aria-busy", "true");
     expect(
@@ -863,10 +948,10 @@ describe("App Mission Control integration", () => {
       await within(sidebar).findByText("Streaming prompt"),
     ).toBeInTheDocument();
     expect(
-      within(sidebar).queryByRole("status", { name: "Loading runs" }),
+      within(sidebar).queryByRole("status", { name: "Loading chats" }),
     ).not.toBeInTheDocument();
 
-    const deleteBtn = within(sidebar).getByRole("button", { name: "Delete run" });
+    const deleteBtn = within(sidebar).getByRole("button", { name: "Delete chat" });
     await user.click(deleteBtn);
     expect(deleteBtn).toHaveAttribute("aria-busy", "true");
     expect(deleteBtn).toBeDisabled();

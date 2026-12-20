@@ -316,7 +316,7 @@ describe("ScratchpadPane", () => {
       .mockImplementationOnce(() => new Promise<void>((resolve) => { accept = resolve; }));
     fireEvent.click(pad.getByLabelText("Copy prompt"));
     const article = pad.getByRole("article");
-    fireEvent.click(screen.getByLabelText(/Select run anthropic: Another/));
+    fireEvent.click(screen.getByLabelText(/Select chat anthropic: Another/));
     await act(async () => {
       ws.emitFrame({ type: "log", stream: "token", line: "Old text" });
       accept();
@@ -337,8 +337,8 @@ describe("ScratchpadPane", () => {
 
   it("keeps a filtered-out run's partial answer and recovers a live authentication failure", async () => {
     const { pad, ws, createRequests } = await openPad({ ...saved, status: "running" });
-    fireEvent.change(screen.getByLabelText("Search runs"), { target: { value: "zzz" } });
-    await screen.findByText("No matching runs");
+    fireEvent.change(screen.getByLabelText("Search chats"), { target: { value: "zzz" } });
+    await screen.findByText("No matching chats");
     await act(async () => {
       ws.emitOpen();
       ws.emitFrame({ type: "log", stream: "token", line: "Partial answer" });
@@ -429,28 +429,35 @@ describe("ScratchpadPane", () => {
     expect(pad.getByLabelText("Provider")).toHaveValue("shell");
   });
 
-  it("closes the Runs overlay for selection and Load, preserving drafts until explicit prefill", async () => {
+  it("closes the Chats overlay for selection, Load, and New chat, preserving drafts until explicit prefill", async () => {
     const media = vi.spyOn(window, "matchMedia").mockImplementation((query) =>
       ({ matches: query === "(width < 50rem)" } as MediaQueryList));
     const { pad, createRequests } = await openPad({ ...saved, id: "first", prompt: "First" }, saved);
     const editor = pad.getByLabelText("Prompt input");
     fireEvent.change(editor, { target: { value: "Draft" } });
-    const row = screen.getByLabelText(/Select run anthropic: # Literal/);
+    const row = screen.getByLabelText(/Select chat anthropic: # Literal/);
     fireEvent.click(row);
     expect(media).toHaveBeenCalledWith("(width < 50rem)");
-    expect(screen.queryByLabelText("Job Queue Sidebar")).toBeNull();
+    expect(screen.queryByLabelText("Chats")).toBeNull();
     expect(editor).toHaveValue("Draft");
     expect(editor).not.toHaveFocus();
     fireEvent.keyDown(window, { key: "b", ctrlKey: true });
-    const selected = screen.getByLabelText(/Select run anthropic: # Literal/);
+    const selected = screen.getByLabelText(/Select chat anthropic: # Literal/);
     expect(selected).toHaveAttribute("aria-current", "true");
-    fireEvent.click(within(selected.closest("li")!).getByLabelText("Load run into composer"));
-    expect(screen.queryByLabelText("Job Queue Sidebar")).toBeNull();
+    fireEvent.click(within(selected.closest("li")!).getByLabelText("Load chat into composer"));
+    expect(screen.queryByLabelText("Chats")).toBeNull();
     expect(editor).toHaveFocus();
     expect(editor).toHaveValue(saved.prompt);
     expect(pad.getByLabelText("Provider")).toHaveValue(saved.provider);
     expect(pad.getByLabelText("Model")).toHaveValue(saved.model);
     expect(createRequests).toHaveLength(0);
+
+    // Reopen mobile Chats overlay and activate New chat -> deselects, focuses composer, closes overlay
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    fireEvent.click(within(screen.getByLabelText("Chats")).getByRole("button", { name: "New chat" }));
+    expect(screen.queryByLabelText("Chats")).toBeNull();
+    expect(editor).toHaveFocus();
+    expect(pad.getByText("No run selected")).toBeVisible();
   });
 
   it.each([
@@ -1014,7 +1021,7 @@ describe("ScratchpadPane", () => {
 
     // Switch runs while a rAF frame is pending -> stale frame is cancelled and never leaks.
     const liveRun2: Run = { ...saved, id: "live-2", status: "running", duration_ms: 0 };
-    fireEvent.click(screen.getByLabelText(/Select run anthropic: Second/));
+    fireEvent.click(screen.getByLabelText(/Select chat anthropic: Second/));
     const wsOther = MockWebSocket.instances[1];
     act(() => {
       wsOther.emitOpen();
@@ -1022,7 +1029,7 @@ describe("ScratchpadPane", () => {
       wsOther.emitFrame({ type: "log", stream: "token", line: " STALE_LEAK" });
     });
     expect(rafQueue.length).toBeGreaterThanOrEqual(1);
-    fireEvent.click(screen.getByLabelText(/Select run anthropic: # Literal/));
+    fireEvent.click(screen.getByLabelText(/Select chat anthropic: # Literal/));
     expect(rafQueue).toHaveLength(0);
     expect(pad.queryByText(/STALE_LEAK/)).toBeNull();
     expect(liveRun2.id).toBe("live-2");
@@ -1097,7 +1104,7 @@ describe("ScratchpadPane", () => {
       ).toBeVisible();
 
       // 2. Switching to a live run starts following at the bottom.
-      fireEvent.click(screen.getByLabelText(/Select run anthropic: Long live/));
+      fireEvent.click(screen.getByLabelText(/Select chat anthropic: Long live/));
       const liveWs = MockWebSocket.instances[1];
       const liveViewport = getViewport();
       const liveMetrics = { scrollHeight: 1000, clientHeight: 400 };
@@ -1219,16 +1226,20 @@ describe("ScratchpadPane", () => {
       resolveRuns(jsonResponse([]));
     });
     expect(await pad.findByText("No run selected")).toBeVisible();
+    expect(
+      within(screen.getByLabelText("Chats")).getByText("No chats yet"),
+    ).toBeVisible();
     expect(pad.getByText("Test Echo")).toBeVisible();
     expect(pad.getByText("Phone Sysinfo")).toBeVisible();
     expect(pad.getByText("Storage & Memory")).toBeVisible();
 
     // 2. Refresh failure while health is OK -> surfaces Retry alert in both Scratchpad and JobSidebar instead of blank success.
-    fireEvent.click(screen.getByRole("button", { name: "Refresh runs" }));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh chats" }));
     const errAlert = await pad.findByRole("alert");
     expect(errAlert).toHaveTextContent(/runs query failed/i);
-    const sidebar = within(screen.getByLabelText("Job Queue Sidebar"));
+    const sidebar = within(screen.getByLabelText("Chats"));
     const sidebarAlert = sidebar.getByRole("alert");
+    expect(sidebarAlert).toHaveTextContent(/Could not load chats/i);
     expect(sidebarAlert).toHaveTextContent(/runs query failed/i);
     fireEvent.click(within(errAlert).getByRole("button", { name: "Retry" }));
     await waitFor(() => {

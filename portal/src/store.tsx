@@ -90,6 +90,7 @@ export interface AppContextValue {
   refreshPlugins: (overrideBase?: string) => Promise<void>;
 
   openRunStream: (runId: string) => void;
+  clearSelection: () => void;
   launchRun: (
     mode: string,
     provider: string,
@@ -156,6 +157,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedRun, setSelectedRun] = useState<Run | null>(null);
   const selectedRunIdRef = useRef<string | null>(null);
   selectedRunIdRef.current = selectedRunId;
+  const userClearedSelectionRef = useRef(false);
 
   const [wsStatus, setWsStatus] = useState("idle");
   const wsStatusRef = useRef("idle");
@@ -261,6 +263,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const setBaseUrl = useCallback((url: string) => {
     const cleaned = api.cleanBaseUrl(url);
     if (cleaned !== baseUrlRef.current) {
+      userClearedSelectionRef.current = false;
       resetSelection(null);
       setRuns([]);
       setRunsErr(null);
@@ -268,6 +271,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     baseUrlRef.current = cleaned;
     setBaseUrlState(cleaned);
+  }, [resetSelection]);
+
+  const clearSelection = useCallback(() => {
+    userClearedSelectionRef.current = true;
+    resetSelection(null);
   }, [resetSelection]);
 
   const setSettingsOpen = useCallback((open: boolean) => {
@@ -375,7 +383,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setInitialRunsPending(false);
         setRuns(list);
         const id = selectedRunIdRef.current;
-        if (!id && list.length > 0) {
+        if (!id && !userClearedSelectionRef.current && list.length > 0) {
           openRunStreamRef.current(list[0].id, list[0]);
         } else {
           // Search only changes the list. Keep the open exchange and any
@@ -405,6 +413,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const openRunStream = useCallback(
     (runId: string, record?: Run) => {
+      userClearedSelectionRef.current = false;
       resetSelection(runId, record);
 
       const wsUrl = api.wsUrlForRun(baseUrlRef.current, runId);
@@ -624,7 +633,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const base = baseUrlRef.current;
         await api.deleteRun(base, id);
         if (base !== baseUrlRef.current) return;
-        if (wasSelected && selectedRunIdRef.current === id) resetSelection(null);
+        if (wasSelected && selectedRunIdRef.current === id) {
+          userClearedSelectionRef.current = false;
+          resetSelection(null);
+        }
         void refreshRuns();
         void refreshTelemetry();
         void refreshHealth();
@@ -873,6 +885,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id,
       selectedRun?.id === id ? selectedRun : runs.find((run) => run.id === id),
     ),
+    clearSelection,
     launchRun,
     launchShell,
     launchPlugin,
