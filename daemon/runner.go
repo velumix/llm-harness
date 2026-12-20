@@ -108,6 +108,10 @@ func (a *App) executeRun(ctx context.Context, run Run) {
 			} else {
 				runErr = streamOpenAI(ctx, cfg.OpenAIBaseURL, cfg.OpenAIKey, model, cfg.SystemPrompt, run.Prompt, emitToken)
 			}
+		case "chatgpt":
+			runErr = streamCodex(ctx, model, run.Prompt, emitToken, func(stream, line string) {
+				a.emitLog(run.ID, stream, line)
+			})
 		case "gemini":
 			if cfg.GeminiKey == "" {
 				runErr = errors.New("gemini_api_key not configured — open Settings to add your key")
@@ -156,6 +160,11 @@ func defaultModelForProvider(provider, fallback string) string {
 			return fallback
 		}
 		return "gemini-2.5-flash"
+	case "chatgpt":
+		if strings.HasPrefix(fallback, "gpt-") {
+			return fallback
+		}
+		return "gpt-6.3-astra"
 	case "echo":
 		return "local-echo"
 	default:

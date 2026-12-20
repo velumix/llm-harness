@@ -65,6 +65,17 @@ const FALLBACK_MODELS: Record<string, string[]> = {
     "gemini-2.5-flash-lite",
     "gemini-2.0-flash",
   ],
+  chatgpt: [
+    "gpt-6.3-astra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "gpt-6.1-terra",
+    "gpt-6.1-sol",
+    "gpt-6-astra",
+    "gpt-6-sol",
+    "gpt-6-luna",
+    "gpt-5.6-luna",
+  ],
   echo: ["local-echo"],
   shell: ["termux-bash"],
 };
@@ -607,6 +618,9 @@ export function ScratchpadPane() {
                 >
                   <option value="antigravity" className="bg-surface text-ink">
                     Google Antigravity (OAuth)
+                  </option>
+                  <option value="chatgpt" className="bg-surface text-ink">
+                    ChatGPT (Codex)
                   </option>
                   <option value="anthropic" className="bg-surface text-ink">
                     Anthropic (Claude)

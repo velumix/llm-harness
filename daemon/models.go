@@ -36,7 +36,20 @@ var curatedProviderModels = map[string][]string{
 		"gemini-2.5-flash-lite",
 		"gemini-2.0-flash",
 	},
-	"echo":  {"local-echo"},
+	// ChatGPT via Codex CLI sign-in. First entry must match
+	// defaultModelForProvider's chatgpt pin (user-requested GPT-6.3).
+	"chatgpt": {
+		"gpt-6.3-astra",
+		"gpt-6.2-astra",
+		"gpt-6.2-sol",
+		"gpt-6.1-terra",
+		"gpt-6.1-sol",
+		"gpt-6-astra",
+		"gpt-6-sol",
+		"gpt-6-luna",
+		"gpt-5.6-luna",
+	},
+	"echo": {"local-echo"},
 	"shell": {"termux-bash"},
 }
 

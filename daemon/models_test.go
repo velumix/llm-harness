@@ -23,6 +23,7 @@ func TestResolveProviderModels(t *testing.T) {
 			"anthropic": "claude-sonnet-4-20250514",
 			"openai":    "gpt-4o-mini",
 			"gemini":    "gemini-2.5-flash",
+			"chatgpt":   "gpt-6.3-astra",
 			"echo":      "local-echo",
 			"shell":     "termux-bash",
 		} {

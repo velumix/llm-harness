@@ -8,6 +8,7 @@ import { Spinner } from "./ui/motion";
 
 const PROVIDER_OPTIONS = [
   { value: "antigravity", label: "Google Antigravity (OAuth)" },
+  { value: "chatgpt", label: "ChatGPT (Codex)" },
   { value: "anthropic", label: "Anthropic (Claude)" },
   { value: "openai", label: "OpenAI / Compatible" },
   { value: "gemini", label: "Google Gemini" },
