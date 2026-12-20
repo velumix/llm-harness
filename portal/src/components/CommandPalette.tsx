@@ -4,18 +4,18 @@ import { createPortal } from "react-dom";
 import { useApp } from "../store";
 
 type CommandGroupName =
-  | "Views"
-  | "Plugins"
-  | "Diagnostics"
-  | "Providers"
-  | "System & Auth";
+  | "Navigation"
+  | "Run Plugins"
+  | "Run Diagnostics"
+  | "Switch Provider"
+  | "Account & Sync";
 
 const GROUP_ORDER: readonly CommandGroupName[] = [
-  "Views",
-  "Plugins",
-  "Diagnostics",
-  "Providers",
-  "System & Auth",
+  "Navigation",
+  "Run Plugins",
+  "Run Diagnostics",
+  "Switch Provider",
+  "Account & Sync",
 ];
 
 interface PaletteAction {
@@ -25,127 +25,23 @@ interface PaletteAction {
   tag: string;
   group: CommandGroupName;
   pluginName?: string;
+  isCommand?: boolean;
 }
 
 const STATIC_ACTIONS: PaletteAction[] = [
   {
-    id: "view:mission",
-    title: "Mission Control (Split View)",
-    subtitle: "LLM Scratchpad + Termux Console + Job Queue",
-    tag: "View",
-    group: "Views",
-  },
-  {
-    id: "view:scratchpad",
-    title: "LLM Scratchpad Focus",
-    subtitle: "Maximize prompt composer and Markdown output",
-    tag: "View",
-    group: "Views",
-  },
-  {
-    id: "view:terminal",
-    title: "Live Termux Terminal Focus",
-    subtitle: "Maximize live WSS console and shell bar",
-    tag: "View",
-    group: "Views",
+    id: "view:plugins",
+    title: "Python Plugins Studio",
+    subtitle: "Run, edit, and create Python 3 plugins on Pixel 7 Pro",
+    tag: "Plugins",
+    group: "Navigation",
   },
   {
     id: "view:telemetry",
     title: "Pixel 7 Pro Telemetry",
     subtitle: "Inspect RAM, /data disk, SQLite DB, and Go heap",
     tag: "View",
-    group: "Views",
-  },
-  {
-    id: "toggle:sidebar",
-    title: "Toggle Job Queue Sidebar",
-    subtitle: "Show or hide persisted SQLite run history",
-    tag: "Layout",
-    group: "Views",
-  },
-  {
-    id: "view:plugins",
-    title: "Python Plugins Studio",
-    subtitle: "Run, edit, and create Python 3 plugins on Pixel 7 Pro",
-    tag: "Plugins",
-    group: "Plugins",
-  },
-  {
-    id: "plugin:sys-audit",
-    title: "Run Plugin → Pixel 7 Pro Health Report (sys-audit)",
-    subtitle: "Execute Python sys-audit plugin live",
-    tag: "Plugins",
-    group: "Plugins",
-  },
-  {
-    id: "diag:sys",
-    title: "Run Phone System Check",
-    subtitle: "uname -a && uptime && free -h",
-    tag: "Shell",
-    group: "Diagnostics",
-  },
-  {
-    id: "diag:disk",
-    title: "Inspect Disk & SQLite State",
-    subtitle: "df -h /data && ls -lh ~/harness",
-    tag: "Shell",
-    group: "Diagnostics",
-  },
-  {
-    id: "diag:ps",
-    title: "Inspect Running Processes",
-    subtitle: "ps -ef | head -n 25",
-    tag: "Shell",
-    group: "Diagnostics",
-  },
-  {
-    id: "diag:logs",
-    title: "Tail Harness Daemon Logs",
-    subtitle: "tail -n 30 ~/.local/state/harness-daemon/daemon.log",
-    tag: "Shell",
-    group: "Diagnostics",
-  },
-  {
-    id: "prov:antigravity",
-    title: "Switch Provider → Google Antigravity (OAuth)",
-    subtitle: "Use Google Antigravity via agy CLI on Pixel 7 Pro",
-    tag: "Provider",
-    group: "Providers",
-  },
-  {
-    id: "prov:anthropic",
-    title: "Switch Provider → Anthropic (Claude)",
-    subtitle: "Use Anthropic Messages SSE streaming",
-    tag: "Provider",
-    group: "Providers",
-  },
-  {
-    id: "prov:openai",
-    title: "Switch Provider → OpenAI / Compatible",
-    subtitle: "Use OpenAI / OpenRouter / Ollama SSE",
-    tag: "Provider",
-    group: "Providers",
-  },
-  {
-    id: "prov:gemini",
-    title: "Switch Provider → Google Gemini",
-    subtitle: "Use Google Gemini SSE streaming",
-    tag: "Provider",
-    group: "Providers",
-  },
-  {
-    id: "prov:echo",
-    title: "Switch Provider → Echo (Local Test)",
-    subtitle: "Test Markdown token streaming with zero API key",
-    tag: "Provider",
-    group: "Providers",
-  },
-  {
-    id: "auth:antigravity",
-    title: "Sign in to Google Antigravity (OAuth)",
-    subtitle: "One-click Google sign-in via Pixel 7 Pro or remote browser code",
-    tag: "Auth",
-    group: "System & Auth",
+    group: "Navigation",
   },
   {
     id: "open:settings",
@@ -153,22 +49,131 @@ const STATIC_ACTIONS: PaletteAction[] = [
     subtitle:
       "Configure Google Antigravity, Anthropic, OpenAI, Gemini, and default model",
     tag: "Settings",
-    group: "System & Auth",
+    group: "Navigation",
+  },
+  {
+    id: "view:mission",
+    title: "Mission Control (Split View)",
+    subtitle: "LLM Scratchpad + Termux Console + Job Queue",
+    tag: "View",
+    group: "Navigation",
+  },
+  {
+    id: "view:scratchpad",
+    title: "LLM Scratchpad Focus",
+    subtitle: "Maximize prompt composer and Markdown output",
+    tag: "View",
+    group: "Navigation",
+  },
+  {
+    id: "view:terminal",
+    title: "Live Termux Terminal Focus",
+    subtitle: "Maximize live WSS console and shell bar",
+    tag: "View",
+    group: "Navigation",
+  },
+  {
+    id: "toggle:sidebar",
+    title: "Toggle Job Queue Sidebar",
+    subtitle: "Show or hide persisted SQLite run history",
+    tag: "Layout",
+    group: "Navigation",
+  },
+  {
+    id: "plugin:sys-audit",
+    title: "Run Plugin → Pixel 7 Pro Health Report (sys-audit)",
+    subtitle: "Execute Python sys-audit plugin live",
+    tag: "Plugins",
+    group: "Run Plugins",
+  },
+  {
+    id: "diag:sys",
+    title: "Run Phone System Check",
+    subtitle: "uname -a && uptime && free -h",
+    tag: "Shell",
+    group: "Run Diagnostics",
+    isCommand: true,
+  },
+  {
+    id: "diag:disk",
+    title: "Inspect Disk & SQLite State",
+    subtitle: "df -h /data && ls -lh ~/harness",
+    tag: "Shell",
+    group: "Run Diagnostics",
+    isCommand: true,
+  },
+  {
+    id: "diag:ps",
+    title: "Inspect Running Processes",
+    subtitle: "ps -ef | head -n 25",
+    tag: "Shell",
+    group: "Run Diagnostics",
+    isCommand: true,
+  },
+  {
+    id: "diag:logs",
+    title: "Tail Harness Daemon Logs",
+    subtitle: "tail -n 30 ~/.local/state/harness-daemon/daemon.log",
+    tag: "Shell",
+    group: "Run Diagnostics",
+    isCommand: true,
+  },
+  {
+    id: "prov:antigravity",
+    title: "Switch Provider → Google Antigravity (OAuth)",
+    subtitle: "Use Google Antigravity via agy CLI on Pixel 7 Pro",
+    tag: "Provider",
+    group: "Switch Provider",
+  },
+  {
+    id: "prov:anthropic",
+    title: "Switch Provider → Anthropic (Claude)",
+    subtitle: "Use Anthropic Messages SSE streaming",
+    tag: "Provider",
+    group: "Switch Provider",
+  },
+  {
+    id: "prov:openai",
+    title: "Switch Provider → OpenAI / Compatible",
+    subtitle: "Use OpenAI / OpenRouter / Ollama SSE",
+    tag: "Provider",
+    group: "Switch Provider",
+  },
+  {
+    id: "prov:gemini",
+    title: "Switch Provider → Google Gemini",
+    subtitle: "Use Google Gemini SSE streaming",
+    tag: "Provider",
+    group: "Switch Provider",
+  },
+  {
+    id: "prov:echo",
+    title: "Switch Provider → Echo (Local Test)",
+    subtitle: "Test Markdown token streaming with zero API key",
+    tag: "Provider",
+    group: "Switch Provider",
+  },
+  {
+    id: "auth:antigravity",
+    title: "Sign in to Google Antigravity (OAuth)",
+    subtitle: "One-click Google sign-in via Pixel 7 Pro or remote browser code",
+    tag: "Auth",
+    group: "Account & Sync",
   },
   {
     id: "sync:all",
     title: "Sync Daemon Now",
     subtitle: "Refresh health, telemetry, runs, plugins, and settings",
     tag: "Action",
-    group: "System & Auth",
+    group: "Account & Sync",
   },
 ];
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-const BUTTON_MOTION_CLASS =
-  "transition-[background-color,border-color,color,opacity,transform] duration-[var(--motion-duration-fast)] ease-standard active:duration-100 active:ease-snappy motion-safe:enabled:active:[transform:scale(0.97)] motion-reduce:transition-none";
+const PRESS_TRANSITION_CLASS =
+  "transition-colors duration-[var(--motion-duration-instant)] ease-snappy motion-reduce:transition-none";
 
 function optionDomId(id: string): string {
   return `cmd-opt-${id.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
@@ -268,7 +273,7 @@ export function CommandPalette() {
         title: `Run Plugin → ${p.title || p.name} (${p.name})`,
         subtitle: p.description || `Execute Python ${p.name} plugin live`,
         tag: "Plugins",
-        group: "Plugins" as const,
+        group: "Run Plugins" as const,
         pluginName: p.name,
       }));
     return [...STATIC_ACTIONS, ...dynamicPlugins];
@@ -433,7 +438,7 @@ export function CommandPalette() {
 
   return createPortal(
     <div
-      className="ui-enter-backdrop fixed inset-0 z-50 bg-canvas/80 backdrop-blur-xs flex items-start justify-center pt-4 sm:pt-20 px-4"
+      className="ui-enter-backdrop fixed inset-0 z-50 bg-canvas/72 flex items-end sm:items-start justify-center p-0 sm:pt-20 sm:px-4"
       onClick={() => setPaletteOpen(false)}
     >
       <div
@@ -443,17 +448,18 @@ export function CommandPalette() {
         aria-labelledby="command-palette-title"
         tabIndex={-1}
         onKeyDown={(ev) => trapFocusKeyDown(ev, dialogRef.current)}
-        className="ui-enter-dialog [animation-duration:200ms] w-full max-w-lg rounded-lg bg-surface-raised border border-border-bright shadow-2xl overflow-hidden focus:outline-none"
+        className="ui-enter-dialog w-full sm:max-w-[32rem] max-h-[85dvh] sm:max-h-[75dvh] bg-surface border-t border-border-bright sm:border sm:border-border-bright flex flex-col pb-[env(safe-area-inset-bottom)] sm:pb-0 focus-visible:-outline-offset-2"
         onClick={(ev) => ev.stopPropagation()}
       >
         <h2 id="command-palette-title" className="sr-only">
           Command Palette
         </h2>
 
-        <div className="px-3.5 py-2.5 border-b border-border bg-sunken flex items-center gap-2.5 focus-within:border-accent/60 transition-[border-color] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none">
+        {/* Search header — always first so it remains visible above mobile keyboard */}
+        <div className="shrink-0 px-3 sm:px-4 py-2.5 border-b border-border bg-surface flex items-center gap-2">
           <Search
             aria-hidden="true"
-            className="w-4 h-4 text-ink-muted shrink-0"
+            className="w-[18px] h-[18px] text-ink-muted shrink-0"
           />
           <input
             ref={inputRef}
@@ -492,34 +498,31 @@ export function CommandPalette() {
                 setPaletteOpen(false);
               }
             }}
-            placeholder="Type a command, view, provider, or diagnostic..."
+            placeholder="Search views, commands, or diagnostics..."
             aria-label="Search commands"
-            className="flex-1 h-7 bg-transparent border-0 rounded-sm px-1 focus:outline-none text-sm text-ink placeholder:text-ink-muted"
+            className={`flex-1 min-w-0 min-h-11 bg-canvas border border-input rounded-sm px-3 py-2 text-entry text-ink placeholder:text-ink-muted focus:border-accent ${PRESS_TRANSITION_CLASS}`}
           />
           <button
             type="button"
             onClick={() => setPaletteOpen(false)}
             aria-label="Close Command Palette"
-            className={`px-1.5 py-0.5 rounded-sm bg-surface-raised border border-border text-[10px] font-mono text-ink-muted hover:text-ink focus-visible:text-ink hover:bg-surface-hover focus-visible:bg-surface-hover hover:border-border-bright focus-visible:border-border-bright cursor-pointer shrink-0 ${BUTTON_MOTION_CLASS}`}
+            className={`min-h-11 px-3 rounded-sm bg-canvas border border-border-bright font-mono text-meta text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active cursor-pointer shrink-0 ${PRESS_TRANSITION_CLASS}`}
           >
-            <kbd className="font-mono">ESC</kbd>
+            Esc
           </button>
         </div>
 
+        {/* Grouped listbox */}
         <div
           id="command-palette-list"
           role="listbox"
           aria-label="Commands"
-          className="max-h-[55dvh] sm:max-h-80 overflow-y-auto p-1.5"
+          className="flex-1 min-h-0 overflow-y-auto py-1"
         >
           {flatMatches.length === 0 ? (
-            <div className="ui-enter-fade px-4 py-8 text-center space-y-1.5">
-              <Search
-                aria-hidden="true"
-                className="w-4 h-4 text-ink-muted mx-auto"
-              />
-              <p className="text-xs text-ink-muted">
-                No matching commands for &ldquo;{query}&rdquo;
+            <div className="ui-enter-fade px-3 sm:px-4 py-6 text-left">
+              <p className="text-reading text-ink-secondary">
+                No matching commands for &ldquo;{query}&rdquo;.
               </p>
             </div>
           ) : (
@@ -530,20 +533,16 @@ export function CommandPalette() {
                   key={group.name}
                   role="group"
                   aria-labelledby={headingId}
-                  className={
-                    groupIdx > 0
-                      ? "mt-1.5 pt-1.5 border-t border-border-subtle space-y-0.5"
-                      : "space-y-0.5"
-                  }
+                  className={groupIdx > 0 ? "border-t border-border" : undefined}
                 >
                   <div
                     id={headingId}
-                    className="label-display px-2.5 pt-1 pb-1 text-[10px] font-medium text-ink-muted select-none flex items-center justify-between gap-2"
+                    className="px-3 sm:px-4 pt-3 pb-1.5 font-mono text-meta font-semibold text-ink-muted select-none flex items-center justify-between gap-2"
                   >
                     <span>{group.name}</span>
                     <span
                       aria-hidden="true"
-                      className="font-mono text-[9px] text-ink-muted/70 tabular-nums"
+                      className="font-mono text-meta text-ink-muted tabular-nums"
                     >
                       {group.items.length}
                     </span>
@@ -566,33 +565,34 @@ export function CommandPalette() {
                         aria-selected={isActive}
                         onMouseEnter={() => setActiveIndex(flatIndex)}
                         onClick={() => runAction(act)}
-                        className={`w-full px-2.5 py-2 rounded-md flex items-center justify-between gap-3 text-left cursor-pointer transition-[background-color,border-color,color] duration-100 ease-standard motion-reduce:transition-none border-y border-r border-l-2 ${
+                        className={`w-full min-h-12 px-3 sm:px-4 py-2 rounded-none flex items-center justify-between gap-3 text-left cursor-pointer border-l-[3px] focus-visible:-outline-offset-2 ${PRESS_TRANSITION_CLASS} ${
                           isActive
-                            ? "bg-surface-active text-ink border-l-accent border-y-border/60 border-r-border/60"
-                            : "bg-transparent text-ink-secondary hover:bg-surface-hover focus-visible:bg-surface-hover hover:text-ink focus-visible:text-ink border-l-transparent border-y-transparent border-r-transparent"
+                            ? "border-l-accent bg-surface-active text-ink"
+                            : "border-l-transparent bg-transparent text-ink-secondary hover:bg-surface-hover hover:text-ink"
                         }`}
                       >
-                        <div className="min-w-0">
-                          <div className="text-xs font-medium text-ink truncate">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="text-action text-ink truncate">
                             {act.title}
                           </div>
-                          <div className="text-[11px] font-mono text-ink-muted truncate">
+                          <div
+                            className={
+                              act.isCommand
+                                ? "font-mono text-log text-ink-secondary truncate"
+                                : "font-mono text-meta text-ink-muted truncate"
+                            }
+                          >
                             {act.subtitle}
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="px-2 py-0.5 rounded-sm text-[10px] font-mono bg-sunken border border-border text-ink-secondary">
-                            {act.tag}
-                          </span>
-                          {isActive && (
-                            <kbd
-                              aria-hidden="true"
-                              className="ui-enter-fade px-1.5 py-0.5 rounded-sm text-[10px] font-mono bg-sunken border border-accent/40 text-accent"
-                            >
-                              ↵
-                            </kbd>
-                          )}
-                        </div>
+                        <span
+                          aria-hidden="true"
+                          className={`font-mono text-meta shrink-0 ${
+                            isActive ? "text-accent font-semibold" : "text-ink-muted"
+                          }`}
+                        >
+                          {isActive ? "Enter" : act.tag}
+                        </span>
                       </button>
                     );
                   })}
@@ -602,22 +602,10 @@ export function CommandPalette() {
           )}
         </div>
 
-        <div className="px-3.5 py-2 border-t border-border-subtle bg-surface flex items-center justify-between gap-3 text-[10px] font-mono text-ink-muted select-none">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 rounded-sm bg-sunken border border-border text-ink-secondary">
-                ↑↓
-              </kbd>
-              <span>Navigate</span>
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 rounded-sm bg-sunken border border-border text-ink-secondary">
-                ↵
-              </kbd>
-              <span>Run</span>
-            </span>
-          </div>
-          <span className="tabular-nums">
+        {/* Footer with plain shortcut text */}
+        <div className="shrink-0 px-3 sm:px-4 py-2.5 border-t border-border bg-surface flex items-center justify-between gap-3 font-mono text-meta text-ink-muted select-none">
+          <span>↑/↓ Navigate · Enter Run · Esc Close</span>
+          <span className="tabular-nums shrink-0">
             {flatMatches.length}{" "}
             {flatMatches.length === 1 ? "command" : "commands"}
           </span>

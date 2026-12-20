@@ -1,130 +1,57 @@
-/*
- * Design tokens adapted from NousResearch/hermes-agent
- * (web/src/themes + LENS_0 "Hermes Teal" palette), MIT License.
- * Adapted natively for Tailwind CSS v4 without @nous-research/ui
- * or proprietary display font dependencies.
- */
-
+/* Night Log. Theme mapping adapted from NousResearch/hermes-agent
+ * (web/src/themes), MIT License. */
 @import "tailwindcss";
-@import "highlight.js/styles/github-dark.css";
-
-/* ========================================================================== */
-/* 1. Theme Foundation (:root)                                                */
-/* 3-layer palette model (background / midground / foreground) plus layout    */
-/* and typography tokens so additional presets (midnight, ember, mono,        */
-/* cyberpunk, rose, nous-blue) can override base variables cleanly later.     */
-/* ========================================================================== */
 
 :root {
-  /* 3-layer palette — LENS_0 ("Hermes Teal") */
-  --background-base: #041c1c;
-  --background-alpha: 1;
-  --background: color-mix(in srgb, var(--background-base) 100%, transparent);
-
-  /* Midground cream serves as BOTH primary text and primary fill color */
-  --midground-base: #ffe6cb;
-  --midground-alpha: 1;
-  --midground: color-mix(in srgb, var(--midground-base) 100%, transparent);
-
-  /* LENS_0 top highlight layer (invisible by default; available for presets) */
-  --foreground-base: #ffffff;
-  --foreground-alpha: 0;
-  --foreground: color-mix(in srgb, var(--foreground-base) 0%, transparent);
-
-  /* Brand accent & semantic status
-   * Amber (#ffb938 / warmGlow rgb(255, 189, 56)) is reserved SPARINGLY for
-   * active indicators, focus rings, and brand strokes — never glow-everything.
-   * Washes stay capped at alpha <= 0.35. */
-  --brand-accent-base: #ffb938;
-  --warm-glow: rgba(255, 189, 56, 0.35);
-  --warm-glow-subtle: rgba(255, 189, 56, 0.14);
-
-  --semantic-success: #34d399; /* Emerald — success states & output data series */
-  --semantic-warning: #ffb938; /* Amber — caution / active signal */
-  --semantic-error: #f87171;   /* Clear coral-red tuned for dark teal canvas */
-
-  /* Flat surface elevation ramp (cream alpha mixed over canvas; no glow blobs)
-   *   sunken:  65% canvas / 35% black (#021212) — recessed wells & code blocks
-   *   canvas:  0% cream  (#041c1c)              — base viewport
-   *   surface: 4% cream  over canvas            — cards, sidebars, chrome
-   *   raised:  6% cream  over canvas            — elevated panels, popovers
-   *   hover:   9% cream  over canvas            — interactive hover fill
-   *   active:  13% cream over canvas            — pressed / selected fill
-   */
-  --surface-sunken: color-mix(in srgb, var(--background-base) 65%, #000000);
+  color-scheme: dark;
+  --background-base: #111413;
   --surface-canvas: var(--background-base);
-  --surface-base: color-mix(in srgb, var(--midground-base) 4%, var(--background-base));
-  --surface-raised: color-mix(in srgb, var(--midground-base) 6%, var(--background-base));
-  --surface-hover: color-mix(in srgb, var(--midground-base) 9%, var(--background-base));
-  --surface-active: color-mix(in srgb, var(--midground-base) 13%, var(--background-base));
+  --surface-sunken: var(--surface-canvas);
+  --surface-base: #191d1c;
+  --surface-raised: var(--surface-base);
+  --surface-hover: #222725;
+  --surface-active: #29302d;
 
-  /* Border ramp (cream alpha)
-   *   subtle:  7%  — internal hairlines & table rules
-   *   default: 12% — standard panel & control borders
-   *   bright:  20% — emphasized / hover borders
-   */
-  --border-subtle: color-mix(in srgb, var(--midground-base) 7%, transparent);
-  --border-default: color-mix(in srgb, var(--midground-base) 12%, transparent);
-  --border-bright: color-mix(in srgb, var(--midground-base) 20%, transparent);
-
-  /* Text hierarchy (cream opacity ramp)
-   *   primary:   100% (#ffe6cb) — headings, body copy, active labels
-   *   secondary:  72%           — supporting copy, metadata, inactive controls
-   *   muted:      48%           — timestamps, placeholders, disabled chrome
-   */
+  --midground-base: #e6e4db;
   --text-primary: var(--midground-base);
-  --text-secondary: color-mix(in srgb, var(--midground-base) 72%, transparent);
-  --text-muted: color-mix(in srgb, var(--midground-base) 48%, transparent);
+  --text-secondary: #c0c3be;
+  --text-muted: #a1a7a4;
 
-  /* Terminal pane (canonical Hermes Teal defaultTheme) */
-  --terminal-bg: #000000;
-  --terminal-fg: #f0e6d2;
+  /* Shared rules separate regions. Essential edges use the brighter ink. */
+  --border-default: #333937;
+  --border-subtle: var(--border-default);
+  --border-bright: #79837e;
+  --rule-width: 1px;
+  --tab-underline-width: 2px;
+  --record-rule-width: 3px;
 
-  /* Data-series accents (input vs output token streams / telemetry) */
+  --brand-accent-base: #ff9d62;
+  --semantic-warning: #f4d46b;
+  --semantic-error: #ff8686;
+  --semantic-success: #87d7af;
+
+  --terminal-bg: var(--surface-canvas);
+  --terminal-fg: var(--text-primary);
   --series-input-token: var(--midground-base);
   --series-output-token: var(--semantic-success);
 
-  /* Canvas noise grain multiplier (official defaultTheme noiseOpacity: 1) */
-  --noise-opacity: 1;
+  --theme-font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --theme-font-display: var(--theme-font-sans);
+  --theme-font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --theme-base-size: 1rem;
+  --theme-line-height: 1.5;
 
-  /* Typography stacks (Oswald display, Mona Sans body, JetBrains Mono data/code) */
-  --theme-font-display: "Oswald", "Mona Sans", ui-sans-serif, system-ui, -apple-system,
-    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --theme-font-sans: "Mona Sans", ui-sans-serif, system-ui, -apple-system,
-    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --theme-font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Mono",
-    SFMono-Regular, Menlo, Consolas, monospace;
-  --theme-base-size: 15px;
-  --theme-line-height: 1.55;
-  --theme-letter-spacing: 0;
-
-  /* Layout & proportional radius scale
-   * Base --radius = 0.5rem (8px at 16px root); scale derives from --radius so
-   * sharp presets (--radius: 0) collapse cleanly:
-   *   sm: 0.5x = 0.25rem (4px)
-   *   md: 1.0x = 0.5rem  (8px)
-   *   lg: 1.5x = 0.75rem (12px)
-   *   xl: 2.0x = 1.0rem  (16px)
-   */
-  --radius: 0.5rem;
-  --theme-radius: var(--radius);
-  --theme-spacing-mul: 1;
-  --theme-density: comfortable;
-
-  /* 1.5 Motion tokens (compositor-first: transform/opacity only for continuous motion) */
+  /* Motion */
   --motion-duration-instant: 90ms;
   --motion-duration-fast: 140ms;
   --motion-duration-base: 180ms;
   --motion-duration-normal: var(--motion-duration-base);
   --motion-duration-medium: 220ms;
-  --motion-duration-panel: var(--motion-duration-medium);
-  --motion-duration-data: 240ms;
+  --motion-duration-panel: var(--motion-duration-fast);
+  --motion-duration-data: 0ms;
   --motion-duration-exit: 110ms;
 
   --motion-duration-spin: 750ms;
-  --motion-duration-indeterminate: 1400ms;
-  --motion-duration-shimmer: 1600ms;
-  --motion-duration-pulse: 2200ms;
 
   --motion-ease-snappy: cubic-bezier(0.2, 0, 0, 1);
   --motion-ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
@@ -134,18 +61,34 @@
   --motion-ease-linear: linear;
 }
 
-/* ========================================================================== */
-/* 2. Tailwind v4 @theme Design Tokens                                        */
-/* ========================================================================== */
-
 @theme inline {
   /* Fonts */
   --font-display: var(--theme-font-display);
   --font-sans: var(--theme-font-sans);
   --font-mono: var(--theme-font-mono);
 
-  /* Spacing density multiplier */
-  --spacing: calc(0.25rem * var(--theme-spacing-mul, 1));
+  --spacing: 0.25rem;
+  --font-weight-medium: 600;
+  --text-title: 1.25rem;
+  --text-title--line-height: 1.625rem;
+  --text-title--font-weight: 600;
+  --text-section: 1rem;
+  --text-section--line-height: 1.375rem;
+  --text-section--font-weight: 600;
+  --text-reading: 1rem;
+  --text-reading--line-height: 1.5rem;
+  --text-entry: 1rem;
+  --text-entry--line-height: 1.5rem;
+  --text-action: 0.875rem;
+  --text-action--line-height: 1.25rem;
+  --text-action--font-weight: 600;
+  --text-log: 0.875rem;
+  --text-log--line-height: 1.25rem;
+  --text-meta: 0.75rem;
+  --text-meta--line-height: 1.125rem;
+  --text-nav: 0.75rem;
+  --text-nav--line-height: 1rem;
+  --text-nav--font-weight: 600;
 
   /* Surfaces */
   --color-canvas: var(--surface-canvas);
@@ -166,7 +109,7 @@
   --color-ink: var(--text-primary);
   --color-ink-secondary: var(--text-secondary);
   --color-ink-muted: var(--text-muted);
-  --color-primary: var(--midground-base);
+  --color-primary: var(--brand-accent-base);
   --color-primary-foreground: var(--background-base);
   --color-secondary: var(--surface-raised);
   --color-secondary-foreground: var(--text-primary);
@@ -177,7 +120,7 @@
   --color-border-subtle: var(--border-subtle);
   --color-border: var(--border-default);
   --color-border-bright: var(--border-bright);
-  --color-input: var(--border-default);
+  --color-input: var(--border-bright);
 
   /* Brand accent & semantic colors */
   --color-accent: var(--brand-accent-base);
@@ -195,11 +138,15 @@
   --color-series-input: var(--series-input-token);
   --color-series-output: var(--series-output-token);
 
-  /* Proportional radius scale derived from --radius (0.5rem = 8px) */
-  --radius-sm: calc(var(--radius) * 0.5);
-  --radius-md: var(--radius);
-  --radius-lg: calc(var(--radius) * 1.5);
-  --radius-xl: calc(var(--radius) * 2);
+  /* Square regions and rows, small corners on controls only. */
+  --radius-*: initial;
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
 
   /* Motion timing curves & animations (Tailwind v4 ease-* and animate-* utilities) */
   --ease-snappy: var(--motion-ease-snappy);
@@ -208,21 +155,14 @@
   --ease-in-fast: var(--motion-ease-in);
 
   --animate-spin-fast: ui-spin var(--motion-duration-spin) var(--motion-ease-linear) infinite;
-  --animate-progress-indeterminate: ui-progress-indeterminate var(--motion-duration-indeterminate) var(--motion-ease-in-out) infinite;
-  --animate-skeleton-shimmer: ui-skeleton-shimmer var(--motion-duration-shimmer) var(--motion-ease-linear) infinite;
-  --animate-status-pulse: ui-status-pulse var(--motion-duration-pulse) var(--motion-ease-in-out) infinite;
+  --animate-status-pulse: none;
   --animate-fade-in: ui-fade-in var(--motion-duration-fast) var(--motion-ease-out) both;
-  --animate-fade-rise: ui-fade-rise var(--motion-duration-base) var(--motion-ease-out) both;
-  --animate-dialog-in: ui-dialog-in var(--motion-duration-normal) var(--motion-ease-out) both;
+  --animate-fade-rise: ui-fade-rise var(--motion-duration-fast) var(--motion-ease-out) both;
+  --animate-dialog-in: ui-dialog-in var(--motion-duration-fast) var(--motion-ease-out) both;
   --animate-drawer-right-in: ui-drawer-right-in var(--motion-duration-panel) var(--motion-ease-out) both;
   --animate-drawer-left-in: ui-drawer-left-in var(--motion-duration-panel) var(--motion-ease-out) both;
-  --animate-toast-in: ui-toast-in var(--motion-duration-normal) var(--motion-ease-out) both;
-  --animate-notice-in: ui-notice-in var(--motion-duration-fast) var(--motion-ease-out) both;
+  --animate-toast-in: ui-toast-in var(--motion-duration-fast) var(--motion-ease-out) both;
 }
-
-/* ========================================================================== */
-/* 3. Base Styles & Canvas Surface                                            */
-/* ========================================================================== */
 
 @layer base {
   html,
@@ -237,14 +177,33 @@
     font-family: var(--theme-font-sans);
     font-size: var(--theme-base-size);
     line-height: var(--theme-line-height);
-    letter-spacing: var(--theme-letter-spacing);
-    margin: 0;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: normal;
   }
 
-  h1,
-  h2,
-  h3 {
-    font-family: var(--theme-font-display);
+  h1 {
+    @apply font-display text-title;
+  }
+  h2 {
+    @apply font-display text-section;
+  }
+  h3,
+  button {
+    @apply font-sans text-action;
+  }
+  button {
+    @apply rounded-sm;
+  }
+
+  input,
+  select,
+  textarea {
+    @apply font-sans text-entry rounded-sm bg-canvas border border-input;
+  }
+
+  ::placeholder {
+    color: var(--text-muted);
+    opacity: 1;
   }
 
   code,
@@ -254,19 +213,23 @@
     font-family: var(--theme-font-mono);
   }
 
-  ::selection {
-    background-color: var(--warm-glow);
-    color: var(--text-primary);
+  code,
+  kbd,
+  pre,
+  samp,
+  .font-mono {
+    font-variant-ligatures: none;
   }
 
-  button:focus-visible,
-  a:focus-visible,
-  input:focus-visible,
-  textarea:focus-visible,
-  select:focus-visible,
-  [role="separator"]:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px var(--brand-accent-base);
+  a {
+    color: var(--brand-accent-base);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--brand-accent-base);
+    color: var(--surface-canvas);
   }
 
   * {
@@ -282,56 +245,43 @@
     background: transparent;
   }
   *::-webkit-scrollbar-thumb {
-    background-color: var(--border-default);
-    border-radius: 9999px;
+    background-color: var(--border-bright);
   }
   @media (hover: hover) {
     *::-webkit-scrollbar-thumb:hover {
-      background-color: var(--border-bright);
+      background-color: var(--text-muted);
     }
   }
 }
 
-/* ========================================================================== */
-/* 3.5 Motion Keyframes, Primitive Helpers & Reduced-Motion Fallbacks         */
-/* Compositor-only transform/opacity keyframes; will-change scoped strictly   */
-/* to actively animating loaders under prefers-reduced-motion: no-preference. */
-/* ========================================================================== */
+/* Keep keyboard focus visible through utility overrides, including on split handles. */
+:focus-visible {
+  outline: 2px solid var(--brand-accent-base);
+  outline-offset: 2px;
+}
 
+:is(.bg-accent, .bg-primary):focus-visible {
+  outline-color: var(--surface-canvas);
+  outline-offset: -4px;
+}
+
+@media (forced-colors: active) {
+  :focus-visible,
+  :is(.bg-accent, .bg-primary):focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+.label-display {
+  font-family: var(--theme-font-display);
+  font-weight: 600;
+  letter-spacing: normal;
+}
+
+/* Mount transitions and busy indicators use only transform and opacity. */
 @keyframes ui-spin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@keyframes ui-progress-indeterminate {
-  0% {
-    transform: translateX(-100%) scaleX(0.32);
-  }
-  50% {
-    transform: translateX(65%) scaleX(0.52);
-  }
-  100% {
-    transform: translateX(220%) scaleX(0.28);
-  }
-}
-
-@keyframes ui-skeleton-shimmer {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(100%);
-  }
-}
-
-@keyframes ui-status-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
   }
 }
 
@@ -347,7 +297,7 @@
 @keyframes ui-fade-rise {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -358,18 +308,18 @@
 @keyframes ui-dialog-in {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.975);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
 @keyframes ui-drawer-right-in {
   from {
     opacity: 0.7;
-    transform: translateX(20px);
+    transform: translateX(4px);
   }
   to {
     opacity: 1;
@@ -380,7 +330,7 @@
 @keyframes ui-drawer-left-in {
   from {
     opacity: 0.7;
-    transform: translateX(-20px);
+    transform: translateX(-4px);
   }
   to {
     opacity: 1;
@@ -391,18 +341,7 @@
 @keyframes ui-toast-in {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes ui-notice-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -410,28 +349,15 @@
   }
 }
 
-/* Primitive loader animations */
+/* Keep the placeholder footprint without implying a measured percentage. */
 .ui-progress-indeterminate {
-  animation: var(--animate-progress-indeterminate);
+  width: 100%;
+  background-color: var(--surface-hover);
 }
 
 .ui-skeleton {
   contain: paint;
-}
-
-.ui-skeleton::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  transform: translateX(-100%);
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--midground-base) 8%, transparent) 50%,
-    transparent 100%
-  );
-  animation: var(--animate-skeleton-shimmer);
-  pointer-events: none;
+  background-color: var(--surface-hover);
 }
 
 .ui-spinner,
@@ -440,10 +366,7 @@
 }
 
 /* Mount-only panel/overlay entrance helpers */
-.ui-enter-backdrop {
-  animation: var(--animate-fade-in);
-}
-
+.ui-enter-backdrop,
 .ui-enter-fade {
   animation: var(--animate-fade-in);
 }
@@ -469,12 +392,10 @@
 }
 
 .ui-enter-notice {
-  animation: var(--animate-notice-in);
+  animation: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .ui-progress-indeterminate,
-  .ui-skeleton::after,
   .ui-spinner,
   .ui-ring-indeterminate {
     will-change: transform;
@@ -487,7 +408,7 @@
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0ms !important;
     scroll-behavior: auto !important;
   }
 
@@ -496,30 +417,9 @@
   .ui-enter-dialog,
   .ui-enter-drawer-right,
   .ui-enter-drawer-left,
-  .ui-enter-toast,
-  .ui-enter-notice {
+  .ui-enter-toast {
     animation-name: ui-fade-in !important;
     transform: none !important;
-  }
-
-  /* Keep indeterminate progress bars visibly filled (static striped/tinted bar)
-   * instead of frozen off-canvas at translateX(220%). */
-  .ui-progress-indeterminate {
-    animation: none !important;
-    width: 100% !important;
-    transform: none !important;
-    opacity: 0.55;
-    background-color: color-mix(in srgb, currentColor 20%, transparent);
-    background-image: repeating-linear-gradient(
-      -45deg,
-      currentColor 0 6px,
-      transparent 6px 12px
-    );
-  }
-
-  /* Show calm static placeholder surface with zero shimmer layer. */
-  .ui-skeleton::after {
-    display: none !important;
   }
 
   /* Keep spinner and indeterminate ring static at 12 o'clock (never hidden). */
@@ -530,80 +430,32 @@
   }
 }
 
-/* Subtle static canvas noise grain (official noiseOpacity: 1 -> ~4% opacity).
- * Rasterizes a single 128x128 2-octave SVG fractalNoise tile and repeats it
- * without blend modes or live filters so mobile scrolling stays fast. */
-.canvas-noise {
-  position: fixed;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  contain: strict;
-  opacity: calc(0.04 * var(--noise-opacity, 1));
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='128' height='128' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-repeat: repeat;
-  background-size: 128px 128px;
-}
-
-/* Display label helper — Oswald uppercase + tracking for badges/section labels */
-.label-display {
-  font-family: var(--theme-font-display);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
-/* ========================================================================== */
-/* 4. Rendered Markdown Prose inside LLM Scratchpad                           */
-/* ========================================================================== */
-
+/* Scratchpad Markdown */
 .md-prose {
-  font-family: var(--theme-font-sans);
-  font-size: 0.9375rem;
-  line-height: 1.65;
+  @apply font-sans text-reading;
+  max-width: 68ch;
+  min-width: 0;
+  background-color: var(--surface-canvas);
   color: var(--text-primary);
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
-.md-prose h1,
-.md-prose h2,
-.md-prose h3 {
-  font-family: var(--theme-font-display);
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  color: var(--text-primary);
-  margin-top: 1.2em;
-  margin-bottom: 0.45em;
-  line-height: 1.25;
-}
-.md-prose h1:first-child,
-.md-prose h2:first-child,
-.md-prose h3:first-child {
-  margin-top: 0;
+
+.md-prose :is(h1, h2, h3, h4, h5, h6) {
+  margin-block: 1.5rem 0.5rem;
 }
 .md-prose h1 {
-  font-size: 1.35rem;
-  border-bottom: 1px solid var(--border-default);
-  padding-bottom: 0.35rem;
+  border-bottom: var(--rule-width) solid var(--border-default);
+  padding-bottom: 0.5rem;
 }
-.md-prose h2 {
-  font-size: 1.15rem;
+.md-prose :is(h4, h5, h6) {
+  @apply text-action;
+  color: var(--text-secondary);
 }
-.md-prose h3 {
-  font-size: 1.02rem;
+.md-prose :is(p, ul, ol) {
+  margin-block: 0.5rem;
 }
-.md-prose p {
-  margin: 0.55em 0;
-}
-.md-prose p:first-child {
-  margin-top: 0;
-}
-.md-prose ul,
-.md-prose ol {
-  margin: 0.5em 0;
-  padding-left: 1.4rem;
+.md-prose :is(ul, ol) {
+  padding-inline-start: 1.5rem;
 }
 .md-prose ul {
   list-style-type: disc;
@@ -612,114 +464,132 @@
   list-style-type: decimal;
 }
 .md-prose li {
-  margin: 0.24em 0;
+  margin-block: 0.25rem;
 }
 .md-prose li::marker {
   color: var(--text-muted);
 }
 .md-prose code {
-  font-family: var(--theme-font-mono);
-  font-size: 0.84em;
-  background: var(--surface-raised);
-  border: 1px solid var(--border-default);
-  color: var(--semantic-success);
-  padding: 0.1rem 0.36rem;
-  border-radius: var(--radius-sm);
+  @apply text-log;
+  white-space: break-spaces;
 }
 
-/* Fenced code block wrapper + copy header */
-.md-prose .md-code-block {
-  margin: 0.85em 0;
-  background: var(--surface-sunken);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-  overflow: hidden;
+.md-prose .md-code-block,
+.md-prose pre {
+  margin-block: 1rem;
+  background-color: var(--surface-canvas);
+  border: var(--rule-width) solid var(--border-default);
 }
 .md-prose .md-code-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.38rem 0.75rem;
-  background: var(--surface-base);
-  border-bottom: 1px solid var(--border-default);
+  padding: 0.25rem 0.75rem;
+  background-color: var(--surface-base);
+  border-bottom: var(--rule-width) solid var(--border-default);
 }
 .md-prose .md-code-lang {
-  font-family: var(--theme-font-display);
-  font-size: 0.72rem;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  @apply font-mono text-meta;
   color: var(--text-secondary);
 }
 .md-prose .md-copy-btn {
-  font-family: var(--theme-font-mono);
-  font-size: 0.6875rem;
-  line-height: 1.2;
-  padding: 0.2rem 0.55rem;
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
-  border: 1px solid var(--border-default);
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
-}
-.md-prose .md-copy-btn:focus-visible {
-  background: var(--surface-hover);
-  border-color: var(--brand-accent-base);
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: var(--rule-width) solid var(--border-bright);
   color: var(--text-primary);
+  cursor: pointer;
 }
 @media (hover: hover) {
   .md-prose .md-copy-btn:hover {
-    background: var(--surface-hover);
-    border-color: var(--brand-accent-base);
-    color: var(--text-primary);
+    background-color: var(--surface-hover);
   }
+}
+/* Fade just the pressed fill, keeping the label and focus outline opaque. */
+.md-prose .md-copy-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-color: var(--surface-active);
+  opacity: 0;
+  transition: opacity var(--motion-duration-instant) var(--motion-ease-snappy);
+}
+.md-prose .md-copy-btn:active::before {
+  opacity: 1;
+}
+.md-prose pre {
+  @apply font-mono text-log;
+  padding: 0.75rem;
+  overflow-x: auto;
+  color: var(--terminal-fg);
 }
 .md-prose .md-code-block pre {
   margin: 0;
-  padding: 0.85rem 1rem;
-  background: transparent;
   border: 0;
-  border-radius: 0;
-  overflow-x: auto;
-}
-.md-prose pre {
-  margin: 0.75em 0;
-  padding: 0.85rem 1rem;
-  background: var(--surface-sunken);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-  overflow-x: auto;
 }
 .md-prose pre code {
-  background: transparent;
-  border: 0;
-  padding: 0;
-  color: var(--terminal-fg);
-  font-size: 0.82rem;
-  line-height: 1.55;
+  white-space: pre;
+  overflow-wrap: normal;
 }
-.md-prose pre code.hljs {
-  background: transparent;
-  padding: 0;
+
+/* highlight.js emits these classes inside pre. Unclassified tokens inherit ink. */
+.hljs-keyword,
+.hljs-doctag,
+.hljs-type,
+.hljs-selector-tag,
+.hljs-name,
+.hljs-section {
+  color: var(--brand-accent-base);
 }
-.md-prose blockquote {
-  border-left: 3px solid var(--brand-accent-base);
-  background: var(--warm-glow-subtle);
-  padding: 0.45rem 0.85rem;
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  margin: 0.65em 0;
+.hljs-attr,
+.hljs-attribute,
+.hljs-meta,
+.hljs-variable,
+.hljs-operator,
+.hljs-quote {
   color: var(--text-secondary);
 }
-.md-prose strong {
-  color: var(--text-primary);
+.hljs-title,
+.hljs-built_in,
+.hljs-symbol,
+.hljs-number,
+.hljs-literal,
+.hljs-bullet {
+  color: var(--semantic-warning);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition {
+  color: var(--semantic-success);
+}
+.hljs-deletion {
+  color: var(--semantic-error);
+}
+.hljs-comment,
+.hljs-code,
+.hljs-formula {
+  color: var(--text-muted);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong,
+.hljs-section,
+.md-prose strong,
+.md-prose th {
   font-weight: 600;
 }
-.md-prose a {
-  color: var(--brand-accent-base);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+
+.md-prose blockquote {
+  border-inline-start: var(--rule-width) solid var(--border-bright);
+  padding-inline-start: 0.75rem;
+  margin-block: 0.75rem;
+  color: var(--text-secondary);
 }
 .md-prose a:focus-visible {
   color: var(--text-primary);
@@ -731,26 +601,26 @@
 }
 .md-prose hr {
   border: 0;
-  border-top: 1px solid var(--border-default);
-  margin: 1em 0;
+  border-top: var(--rule-width) solid var(--border-default);
+  margin-block: 1rem;
 }
 .md-prose table {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 0.75em 0;
-  font-size: 0.84rem;
+  display: block;
+  overflow-x: auto;
+  margin-block: 0.75rem;
 }
 .md-prose th,
 .md-prose td {
-  border: 1px solid var(--border-default);
-  padding: 0.45rem 0.65rem;
-  text-align: left;
+  border: var(--rule-width) solid var(--border-default);
+  padding: 0.5rem 0.75rem;
+  text-align: start;
 }
 .md-prose th {
-  background: var(--surface-raised);
-  color: var(--text-primary);
-  font-weight: 600;
+  background-color: var(--surface-base);
 }
-.md-prose tr:nth-child(even) td {
-  background: var(--surface-base);
+.md-prose > :first-child {
+  margin-top: 0;
+}
+.md-prose > :last-child {
+  margin-bottom: 0;
 }
