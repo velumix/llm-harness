@@ -261,7 +261,8 @@ export function TerminalPane() {
               disabled={visibleLines.length === 0}
               onClick={handleCopyOutput}
               aria-label="Copy terminal output"
-              className={`min-h-11 px-3 rounded-sm bg-canvas hover:bg-surface-hover active:bg-surface-active disabled:bg-surface disabled:border-border disabled:text-ink-muted disabled:cursor-not-allowed border border-border-bright text-action text-ink inline-flex items-center gap-1 cursor-pointer ${PRESS_TRANSITION}`}
+              title="Copy terminal output"
+              className={`min-h-11 min-w-11 px-2.5 sm:px-3 rounded-sm bg-canvas hover:bg-surface-hover active:bg-surface-active disabled:bg-surface disabled:border-border disabled:text-ink-muted disabled:cursor-not-allowed border border-border-bright text-action text-ink inline-flex items-center justify-center gap-1 cursor-pointer ${PRESS_TRANSITION}`}
             >
               {copied ? (
                 <Check
@@ -274,7 +275,9 @@ export function TerminalPane() {
                   aria-hidden="true"
                 />
               )}
-              <span>{copied ? "Copied" : "Copy"}</span>
+              <span className="hidden sm:inline">
+                {copied ? "Copied" : "Copy"}
+              </span>
             </button>
 
             <button
@@ -282,13 +285,14 @@ export function TerminalPane() {
               disabled={terminalLines.length === 0}
               onClick={clearTerminalLines}
               aria-label="Clear terminal output"
-              className={`min-h-11 px-3 rounded-sm bg-canvas hover:bg-surface-hover active:bg-surface-active disabled:bg-surface disabled:border-border disabled:text-ink-muted disabled:cursor-not-allowed border border-border-bright text-action text-ink-secondary hover:text-ink inline-flex items-center gap-1 cursor-pointer ${PRESS_TRANSITION}`}
+              title="Clear terminal output"
+              className={`min-h-11 min-w-11 px-2.5 sm:px-3 rounded-sm bg-canvas hover:bg-surface-hover active:bg-surface-active disabled:bg-surface disabled:border-border disabled:text-ink-muted disabled:cursor-not-allowed border border-border-bright text-action text-ink-secondary hover:text-ink inline-flex items-center justify-center gap-1 cursor-pointer ${PRESS_TRANSITION}`}
             >
               <Trash2
                 className="w-[18px] h-[18px] shrink-0"
                 aria-hidden="true"
               />
-              <span>Clear</span>
+              <span className="hidden sm:inline">Clear</span>
             </button>
           </div>
         </div>

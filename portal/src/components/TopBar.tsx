@@ -135,17 +135,18 @@ export function TopBar() {
         title="Open Pixel 7 Pro Telemetry"
         className={`hidden xl:inline-flex items-center gap-2 min-h-8 px-2 rounded-sm bg-transparent hover:bg-surface-hover active:bg-surface-active font-mono text-meta text-ink-secondary hover:text-ink cursor-pointer shrink-0 tabular-nums ${PRESS_FILL}`}
       >
-        <span className="inline-flex items-center gap-1">
+        <span className="inline-flex items-center gap-1 shrink-0">
           <span>RAM</span>
-          <ProgressBar
-            value={memPct}
-            tone="auto"
-            size="xs"
-            label="Pixel 7 Pro memory usage"
-            trackClassName="rounded-none"
-            indicatorClassName="rounded-none"
-            className="w-10"
-          />
+          <span className="inline-flex w-10 shrink-0">
+            <ProgressBar
+              value={memPct}
+              tone="auto"
+              size="xs"
+              label="Pixel 7 Pro memory usage"
+              trackClassName="rounded-none"
+              indicatorClassName="rounded-none"
+            />
+          </span>
           <span className={`w-8 text-right tabular-nums ${memTextTone}`}>
             {memPct.toFixed(0)}%
           </span>
@@ -154,15 +155,16 @@ export function TopBar() {
         <span className="inline-flex items-center gap-1 shrink-0">
           <span>Disk</span>
           {diskPct !== null && (
-            <ProgressBar
-              value={diskPct}
-              tone="auto"
-              size="xs"
-              label="Pixel 7 Pro disk usage"
-              trackClassName="rounded-none"
-              indicatorClassName="rounded-none"
-              className="w-8"
-            />
+            <span className="inline-flex w-8 shrink-0">
+              <ProgressBar
+                value={diskPct}
+                tone="auto"
+                size="xs"
+                label="Pixel 7 Pro disk usage"
+                trackClassName="rounded-none"
+                indicatorClassName="rounded-none"
+              />
+            </span>
           )}
           <strong className={`font-semibold tabular-nums whitespace-nowrap ${diskTextTone}`}>
             {stats.disk_summary || "--"}
@@ -205,7 +207,7 @@ export function TopBar() {
                 handleCommitUrl();
               }
             }}
-            className={`w-52 lg:w-68 h-8 rounded-sm bg-canvas border pl-2 font-mono text-meta text-ink placeholder:text-ink-muted ${PRESS_FILL} ${
+            className={`w-44 xl:w-48 2xl:w-68 h-8 rounded-sm bg-canvas border pl-2 font-mono text-meta text-ink placeholder:text-ink-muted ${PRESS_FILL} ${
               isUrlDirty
                 ? "pr-16 border-warning"
                 : "pr-2 border-input hover:border-ink-secondary"

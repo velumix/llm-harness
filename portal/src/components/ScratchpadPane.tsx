@@ -524,12 +524,12 @@ export function ScratchpadPane() {
       <div className="shrink-0 px-3 sm:px-4 py-3 bg-surface border-t border-border">
         <div className="max-w-4xl space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative inline-flex items-center min-w-0 max-w-full">
+            <div className="relative inline-flex items-center w-full sm:w-auto min-w-0 max-w-full">
               <select
                 aria-label="Provider"
                 value={composerProvider}
                 onChange={(e) => setComposerProvider(e.target.value)}
-                className={`min-h-11 appearance-none bg-canvas hover:bg-surface-hover border border-input rounded-sm pl-3 pr-9 text-entry sm:text-log font-mono text-ink cursor-pointer max-w-full ${PRESS_TRANSITION}`}
+                className={`min-h-11 w-full sm:w-auto appearance-none bg-canvas hover:bg-surface-hover border border-input rounded-sm pl-3 pr-9 text-entry sm:text-log font-mono text-ink cursor-pointer max-w-full ${PRESS_TRANSITION}`}
               >
                 <optgroup
                   label="Cloud & OAuth"
