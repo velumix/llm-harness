@@ -2,7 +2,6 @@ import {
   AlertTriangle,
   Eye,
   EyeOff,
-  Loader2,
   RefreshCw,
   Save,
   Settings,
@@ -14,6 +13,7 @@ import { createPortal } from "react-dom";
 import * as api from "../api";
 import { useApp } from "../store";
 import type { SettingsPatch } from "../types";
+import { Spinner } from "./ui/motion";
 
 const PROVIDER_OPTIONS = [
   { value: "antigravity", label: "Google Antigravity (OAuth)" },
@@ -34,10 +34,13 @@ const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const INPUT_CLASS =
-  "w-full h-9 bg-sunken border border-border rounded-md px-2.5 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/35 disabled:opacity-50 disabled:cursor-not-allowed transition-colors";
+  "w-full h-9 bg-sunken border border-border rounded-md px-2.5 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/35 disabled:opacity-50 disabled:cursor-not-allowed transition-[background-color,border-color,color] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none";
 
 const TEXTAREA_CLASS =
-  "w-full bg-sunken border border-border rounded-md px-2.5 py-2 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/35 disabled:opacity-50 disabled:cursor-not-allowed resize-y transition-colors";
+  "w-full bg-sunken border border-border rounded-md px-2.5 py-2 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/35 disabled:opacity-50 disabled:cursor-not-allowed resize-y transition-[background-color,border-color,color] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none";
+
+const BUTTON_MOTION_CLASS =
+  "transition-[background-color,border-color,color,opacity,transform] duration-[var(--motion-duration-fast)] ease-standard active:duration-100 active:ease-snappy motion-safe:enabled:active:[transform:scale(0.97)] motion-reduce:transition-none";
 
 function KeyStatusBadge({ configured }: { configured: boolean }) {
   if (configured) {
@@ -120,6 +123,7 @@ export function SettingsDrawer() {
     "API keys are saved exclusively in your Pixel 7 Pro SQLite DB.",
   );
   const [authBusy, setAuthBusy] = useState(false);
+  const [refreshingAuth, setRefreshingAuth] = useState(false);
   const [authErr, setAuthErr] = useState<string | null>(null);
   const [confirmSignOutOpen, setConfirmSignOutOpen] = useState(false);
 
@@ -213,6 +217,16 @@ export function SettingsDrawer() {
   const handleApplyUrl = () => {
     syncAll(draftUrl);
     notify("Daemon URL synced");
+  };
+
+  const handleRefreshAntigravity = async () => {
+    setRefreshingAuth(true);
+    setAuthErr(null);
+    try {
+      await refreshAntigravityAuth();
+    } finally {
+      setRefreshingAuth(false);
+    }
   };
 
   const handleLogoutAntigravity = async () => {
@@ -317,10 +331,14 @@ export function SettingsDrawer() {
 
   const isSaveError = statusMsg.startsWith("Save failed:");
   const isUrlDirty = draftUrl.trim() !== baseUrl.trim();
+  const activeTabIdx = Math.max(
+    0,
+    SETTINGS_TABS.findIndex((t) => t.id === activeTab),
+  );
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-canvas/80 backdrop-blur-xs flex justify-end"
+      className="ui-enter-backdrop fixed inset-0 z-50 bg-canvas/80 backdrop-blur-xs flex justify-end"
       onClick={() => setSettingsOpen(false)}
     >
       <div
@@ -331,7 +349,7 @@ export function SettingsDrawer() {
         aria-describedby="settings-sheet-desc"
         tabIndex={-1}
         onKeyDown={(ev) => trapFocusKeyDown(ev, dialogRef.current)}
-        className="w-full max-w-md h-dvh bg-surface-raised border-l border-border shadow-2xl flex flex-col focus:outline-none"
+        className="ui-enter-drawer-right w-full max-w-md h-dvh bg-surface-raised border-l border-border shadow-2xl flex flex-col focus:outline-none"
         onClick={(ev) => ev.stopPropagation()}
       >
         {/* Header */}
@@ -350,7 +368,7 @@ export function SettingsDrawer() {
             onClick={() => setSettingsOpen(false)}
             aria-label="Close settings"
             title="Close (Esc)"
-            className="min-h-8 min-w-8 flex items-center justify-center rounded-md text-ink-secondary hover:text-ink hover:bg-surface-hover cursor-pointer transition-colors"
+            className={`min-h-8 min-w-8 flex items-center justify-center rounded-md text-ink-secondary hover:text-ink focus-visible:text-ink hover:bg-surface-hover focus-visible:bg-surface-hover cursor-pointer ${BUTTON_MOTION_CLASS}`}
           >
             <X aria-hidden="true" className="w-4 h-4" />
           </button>
@@ -361,8 +379,14 @@ export function SettingsDrawer() {
           <div
             role="tablist"
             aria-label="Settings sections"
-            className="grid grid-cols-2 gap-1 p-1 rounded-md bg-sunken border border-border"
+            className="relative grid grid-cols-2 p-1 rounded-md bg-sunken border border-border"
           >
+            <span
+              aria-hidden="true"
+              data-slot="tab-indicator"
+              className="pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-sm bg-surface-active border border-accent/50 transition-transform duration-[var(--motion-duration-panel)] ease-out-expo motion-reduce:transition-none"
+              style={{ transform: `translateX(${activeTabIdx * 100}%)` }}
+            />
             {SETTINGS_TABS.map((tab, idx) => {
               const selected = activeTab === tab.id;
               return (
@@ -379,10 +403,10 @@ export function SettingsDrawer() {
                   tabIndex={selected ? 0 : -1}
                   onClick={() => setActiveTab(tab.id)}
                   onKeyDown={(ev) => handleTabKeyDown(ev, idx)}
-                  className={`h-8 px-2.5 rounded-sm text-xs font-medium cursor-pointer transition-colors border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  className={`relative z-10 h-8 px-2.5 rounded-sm text-xs font-medium cursor-pointer border border-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${BUTTON_MOTION_CLASS} ${
                     selected
-                      ? "bg-surface-active text-ink border-accent/50"
-                      : "bg-transparent text-ink-secondary hover:text-ink hover:bg-surface-hover border-transparent"
+                      ? "bg-transparent text-ink"
+                      : "bg-transparent text-ink-secondary hover:text-ink focus-visible:text-ink hover:bg-surface-hover/50 focus-visible:bg-surface-hover/50"
                   }`}
                 >
                   {tab.label}
@@ -396,10 +420,11 @@ export function SettingsDrawer() {
         <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
           {activeTab === "defaults" ? (
             <div
+              key="defaults"
               id="settings-panel-defaults"
               role="tabpanel"
               aria-labelledby="settings-tab-defaults"
-              className="space-y-4"
+              className="ui-enter-fade space-y-4"
             >
               {/* Daemon URL Card */}
               <section className="rounded-lg bg-surface border border-border p-3.5 space-y-2.5">
@@ -423,7 +448,7 @@ export function SettingsDrawer() {
                       }
                     }}
                     placeholder="https://harness-phone.tail956e36.ts.net"
-                    className={`flex-1 min-w-0 h-9 bg-sunken border rounded-md px-2.5 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/35 disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
+                    className={`flex-1 min-w-0 h-9 bg-sunken border rounded-md px-2.5 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/35 disabled:opacity-50 disabled:cursor-not-allowed transition-[background-color,border-color,color] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none ${
                       isUrlDirty ? "border-warning/60" : "border-border"
                     }`}
                   />
@@ -431,7 +456,7 @@ export function SettingsDrawer() {
                     type="button"
                     disabled={saving}
                     onClick={handleApplyUrl}
-                    className="h-9 px-3 rounded-md bg-surface-raised hover:bg-surface-hover disabled:opacity-50 disabled:cursor-not-allowed border border-border hover:border-border-bright text-xs font-medium text-ink cursor-pointer transition-colors shrink-0"
+                    className={`h-9 px-3 rounded-md bg-surface-raised hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-45 disabled:cursor-not-allowed border border-border hover:border-border-bright focus-visible:border-border-bright text-xs font-medium text-ink cursor-pointer shrink-0 ${BUTTON_MOTION_CLASS}`}
                   >
                     Apply &amp; Sync
                   </button>
@@ -467,10 +492,10 @@ export function SettingsDrawer() {
                           disabled={saving}
                           onClick={() => setDefaultProvider(opt.value)}
                           onKeyDown={(ev) => handleProviderKeyDown(ev, idx)}
-                          className={`min-h-8 px-2.5 py-1 rounded-sm text-[11px] font-mono cursor-pointer transition-colors border disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                          className={`min-h-8 px-2.5 py-1 rounded-sm text-[11px] font-mono cursor-pointer border disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${BUTTON_MOTION_CLASS} ${
                             selected
                               ? "bg-surface-active text-ink border-accent/50"
-                              : "bg-transparent text-ink-secondary hover:text-ink hover:bg-surface-hover border-transparent"
+                              : "bg-transparent text-ink-secondary hover:text-ink focus-visible:text-ink hover:bg-surface-hover focus-visible:bg-surface-hover border-transparent"
                           }`}
                         >
                           {opt.label}
@@ -536,10 +561,11 @@ export function SettingsDrawer() {
             </div>
           ) : (
             <div
+              key="auth"
               id="settings-panel-auth"
               role="tabpanel"
               aria-labelledby="settings-tab-auth"
-              className="space-y-4"
+              className="ui-enter-fade space-y-4"
             >
               {/* Google Antigravity OAuth Card */}
               <section className="rounded-lg bg-surface border border-border p-3.5 space-y-3">
@@ -574,16 +600,21 @@ export function SettingsDrawer() {
 
                   <button
                     type="button"
-                    disabled={authBusy}
+                    disabled={authBusy || refreshingAuth}
+                    aria-busy={refreshingAuth || undefined}
                     onClick={() => {
-                      setAuthErr(null);
-                      void refreshAntigravityAuth();
+                      void handleRefreshAntigravity();
                     }}
                     aria-label="Refresh Antigravity status"
                     title="Refresh Antigravity status"
-                    className="min-h-8 min-w-8 flex items-center justify-center rounded-md bg-surface-raised hover:bg-surface-hover disabled:opacity-50 disabled:cursor-not-allowed border border-border hover:border-border-bright text-ink-secondary hover:text-ink cursor-pointer transition-colors shrink-0"
+                    className={`min-h-8 min-w-8 flex items-center justify-center rounded-md bg-surface-raised hover:bg-surface-hover focus-visible:bg-surface-hover disabled:cursor-not-allowed border border-border hover:border-border-bright focus-visible:border-border-bright text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer shrink-0 ${
+                      refreshingAuth ? "disabled:opacity-75" : "disabled:opacity-45"
+                    } ${BUTTON_MOTION_CLASS}`}
                   >
-                    <RefreshCw aria-hidden="true" className="w-3.5 h-3.5" />
+                    <RefreshCw
+                      aria-hidden="true"
+                      className={`w-3.5 h-3.5 ${refreshingAuth ? "motion-safe:animate-spin-fast" : ""}`}
+                    />
                   </button>
                 </div>
 
@@ -596,7 +627,7 @@ export function SettingsDrawer() {
                 {authErr && (
                   <p
                     role="alert"
-                    className="text-[11px] font-mono text-error bg-error/10 border border-error/35 rounded-md px-2.5 py-1.5 break-words"
+                    className="ui-enter-notice text-[11px] font-mono text-error bg-error/10 border border-error/35 rounded-md px-2.5 py-1.5 break-words"
                   >
                     {authErr}
                   </p>
@@ -621,14 +652,12 @@ export function SettingsDrawer() {
                         onClick={() => {
                           setConfirmSignOutOpen(true);
                         }}
-                        className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-destructive/10 hover:bg-destructive/20 disabled:opacity-50 disabled:cursor-not-allowed border border-destructive/35 text-destructive text-[11px] font-medium cursor-pointer transition-colors shrink-0"
+                        className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-destructive/10 hover:bg-destructive/20 focus-visible:bg-destructive/20 disabled:cursor-not-allowed border border-destructive/35 text-destructive text-[11px] font-medium cursor-pointer shrink-0 ${
+                          authBusy ? "disabled:opacity-75" : "disabled:opacity-45"
+                        } ${BUTTON_MOTION_CLASS}`}
                       >
                         {authBusy && (
-                          <Loader2
-                            data-icon="inline-start"
-                            aria-hidden="true"
-                            className="w-3 h-3 animate-spin motion-reduce:animate-none shrink-0"
-                          />
+                          <Spinner size="xs" data-icon="inline-start" />
                         )}
                         <span>{authBusy ? "Signing out..." : "Sign Out"}</span>
                       </button>
@@ -654,7 +683,7 @@ export function SettingsDrawer() {
                       setSettingsOpen(false);
                       void startOneClickGoogleLogin();
                     }}
-                    className="w-full h-9 px-3 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer transition-colors flex items-center justify-center gap-2"
+                    className={`w-full h-9 px-3 rounded-md bg-primary hover:bg-primary/90 focus-visible:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer flex items-center justify-center gap-2 ${BUTTON_MOTION_CLASS}`}
                   >
                     <span>Sign in with Google</span>
                   </button>
@@ -684,7 +713,7 @@ export function SettingsDrawer() {
                       value={keyAnthropic}
                       onChange={(ev) => setKeyAnthropic(ev.target.value)}
                       placeholder="sk-ant-... (leave blank to keep existing)"
-                      className="w-full h-9 bg-sunken border border-border rounded-md pl-2.5 pr-9 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/35 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      className="w-full h-9 bg-sunken border border-border rounded-md pl-2.5 pr-9 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/35 disabled:opacity-50 disabled:cursor-not-allowed transition-[background-color,border-color,color] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none"
                     />
                     <button
                       type="button"
@@ -695,7 +724,7 @@ export function SettingsDrawer() {
                           ? "Hide Anthropic API key"
                           : "Reveal Anthropic API key"
                       }
-                      className="absolute right-1.5 min-h-7 min-w-7 flex items-center justify-center rounded-sm text-ink-muted hover:text-ink hover:bg-surface-hover disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      className={`absolute right-1.5 min-h-7 min-w-7 flex items-center justify-center rounded-sm text-ink-muted hover:text-ink focus-visible:text-ink hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer ${BUTTON_MOTION_CLASS}`}
                     >
                       {showAnthropic ? (
                         <EyeOff aria-hidden="true" className="w-3.5 h-3.5" />
@@ -721,7 +750,7 @@ export function SettingsDrawer() {
                       value={keyOpenai}
                       onChange={(ev) => setKeyOpenai(ev.target.value)}
                       placeholder="sk-... (leave blank to keep existing)"
-                      className="w-full h-9 bg-sunken border border-border rounded-md pl-2.5 pr-9 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/35 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      className="w-full h-9 bg-sunken border border-border rounded-md pl-2.5 pr-9 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/35 disabled:opacity-50 disabled:cursor-not-allowed transition-[background-color,border-color,color] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none"
                     />
                     <button
                       type="button"
@@ -732,7 +761,7 @@ export function SettingsDrawer() {
                           ? "Hide OpenAI API key"
                           : "Reveal OpenAI API key"
                       }
-                      className="absolute right-1.5 min-h-7 min-w-7 flex items-center justify-center rounded-sm text-ink-muted hover:text-ink hover:bg-surface-hover disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      className={`absolute right-1.5 min-h-7 min-w-7 flex items-center justify-center rounded-sm text-ink-muted hover:text-ink focus-visible:text-ink hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer ${BUTTON_MOTION_CLASS}`}
                     >
                       {showOpenai ? (
                         <EyeOff aria-hidden="true" className="w-3.5 h-3.5" />
@@ -760,7 +789,7 @@ export function SettingsDrawer() {
                       value={keyGemini}
                       onChange={(ev) => setKeyGemini(ev.target.value)}
                       placeholder="AIza... (leave blank to keep existing)"
-                      className="w-full h-9 bg-sunken border border-border rounded-md pl-2.5 pr-9 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/35 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      className="w-full h-9 bg-sunken border border-border rounded-md pl-2.5 pr-9 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/35 disabled:opacity-50 disabled:cursor-not-allowed transition-[background-color,border-color,color] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none"
                     />
                     <button
                       type="button"
@@ -771,7 +800,7 @@ export function SettingsDrawer() {
                           ? "Hide Google Gemini API key"
                           : "Reveal Google Gemini API key"
                       }
-                      className="absolute right-1.5 min-h-7 min-w-7 flex items-center justify-center rounded-sm text-ink-muted hover:text-ink hover:bg-surface-hover disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      className={`absolute right-1.5 min-h-7 min-w-7 flex items-center justify-center rounded-sm text-ink-muted hover:text-ink focus-visible:text-ink hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer ${BUTTON_MOTION_CLASS}`}
                     >
                       {showGemini ? (
                         <EyeOff aria-hidden="true" className="w-3.5 h-3.5" />
@@ -791,7 +820,7 @@ export function SettingsDrawer() {
           <div
             id="settings-sheet-desc"
             role="alert"
-            className="px-4 py-2 border-t border-error/35 bg-error/10 text-[11px] font-mono text-error break-words shrink-0"
+            className="ui-enter-notice px-4 py-2 border-t border-error/35 bg-error/10 text-[11px] font-mono text-error break-words shrink-0"
           >
             {statusMsg}
           </div>
@@ -818,14 +847,12 @@ export function SettingsDrawer() {
             onClick={() => {
               void handleSave();
             }}
-            className="inline-flex items-center gap-1.5 h-9 px-4 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-primary-foreground text-xs font-semibold cursor-pointer transition-colors shrink-0"
+            className={`inline-flex items-center gap-1.5 h-9 px-4 rounded-md bg-primary hover:bg-primary/90 focus-visible:bg-primary/90 disabled:cursor-not-allowed text-primary-foreground text-xs font-semibold cursor-pointer shrink-0 ${
+              saving ? "disabled:opacity-75" : "disabled:opacity-45"
+            } ${BUTTON_MOTION_CLASS}`}
           >
             {saving ? (
-              <Loader2
-                data-icon="inline-start"
-                aria-hidden="true"
-                className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none shrink-0"
-              />
+              <Spinner size="sm" data-icon="inline-start" />
             ) : (
               <Save
                 data-icon="inline-start"
@@ -840,7 +867,7 @@ export function SettingsDrawer() {
 
       {confirmSignOutOpen && (
         <div
-          className="fixed inset-0 z-[60] bg-canvas/80 backdrop-blur-[1px] flex items-center justify-center p-4"
+          className="ui-enter-backdrop fixed inset-0 z-[60] bg-canvas/80 backdrop-blur-[1px] flex items-center justify-center p-4"
           onClick={(ev) => {
             ev.stopPropagation();
             if (ev.target === ev.currentTarget && !authBusy) {
@@ -857,7 +884,7 @@ export function SettingsDrawer() {
             tabIndex={-1}
             onKeyDown={(ev) => trapFocusKeyDown(ev, confirmDialogRef.current)}
             onClick={(ev) => ev.stopPropagation()}
-            className="w-full max-w-md rounded-lg bg-surface-raised border border-border shadow-2xl overflow-hidden focus:outline-none"
+            className="ui-enter-dialog [animation-duration:var(--motion-duration-panel)] w-full max-w-md rounded-lg bg-surface-raised border border-border shadow-2xl overflow-hidden focus:outline-none"
           >
             <div className="px-5 py-4 border-b border-border-subtle flex items-start gap-3">
               <div className="w-8 h-8 rounded-md bg-destructive/10 border border-destructive/30 flex items-center justify-center text-destructive shrink-0 mt-0.5">
@@ -885,7 +912,7 @@ export function SettingsDrawer() {
                 type="button"
                 disabled={authBusy}
                 onClick={() => setConfirmSignOutOpen(false)}
-                className="px-3 py-1.5 rounded-md bg-surface-raised hover:bg-surface-hover disabled:opacity-50 border border-border hover:border-border-bright text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer transition-colors"
+                className={`px-3 py-1.5 rounded-md bg-surface-raised hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-45 disabled:cursor-not-allowed border border-border hover:border-border-bright focus-visible:border-border-bright text-xs font-medium text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer ${BUTTON_MOTION_CLASS}`}
               >
                 Cancel
               </button>
@@ -898,15 +925,11 @@ export function SettingsDrawer() {
                 onClick={() => {
                   void handleLogoutAntigravity();
                 }}
-                className="px-3.5 py-1.5 rounded-md bg-destructive hover:bg-destructive/90 disabled:opacity-50 text-destructive-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className={`px-3.5 py-1.5 rounded-md bg-destructive hover:bg-destructive/90 focus-visible:bg-destructive/90 disabled:cursor-not-allowed text-destructive-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                  authBusy ? "disabled:opacity-75" : "disabled:opacity-45"
+                } ${BUTTON_MOTION_CLASS}`}
               >
-                {authBusy && (
-                  <Loader2
-                    data-icon="inline-start"
-                    aria-hidden="true"
-                    className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none"
-                  />
-                )}
+                {authBusy && <Spinner size="sm" data-icon="inline-start" />}
                 <span>{authBusy ? "Signing out..." : "Sign Out"}</span>
               </button>
             </div>
