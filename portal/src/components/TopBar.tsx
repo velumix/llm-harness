@@ -157,7 +157,7 @@ export function TopBar() {
           </span>
         </div>
         <span className="h-3 w-px bg-border-subtle shrink-0" aria-hidden="true" />
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <span>Disk</span>
           {diskPct !== null && (
             <ProgressBar
@@ -168,7 +168,7 @@ export function TopBar() {
               className="w-10"
             />
           )}
-          <strong className={`font-medium tabular-nums ${diskTextTone}`}>
+          <strong className={`font-medium tabular-nums whitespace-nowrap shrink-0 ${diskTextTone}`}>
             {stats.disk_summary || "--"}
           </strong>
         </div>
