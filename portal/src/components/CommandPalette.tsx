@@ -167,6 +167,9 @@ const STATIC_ACTIONS: PaletteAction[] = [
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+const BUTTON_MOTION_CLASS =
+  "transition-[background-color,border-color,color,opacity,transform] duration-[var(--motion-duration-fast)] ease-standard active:duration-100 active:ease-snappy motion-safe:enabled:active:[transform:scale(0.97)] motion-reduce:transition-none";
+
 function optionDomId(id: string): string {
   return `cmd-opt-${id.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
 }
@@ -430,7 +433,7 @@ export function CommandPalette() {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-canvas/80 backdrop-blur-xs flex items-start justify-center pt-4 sm:pt-20 px-4"
+      className="ui-enter-backdrop fixed inset-0 z-50 bg-canvas/80 backdrop-blur-xs flex items-start justify-center pt-4 sm:pt-20 px-4"
       onClick={() => setPaletteOpen(false)}
     >
       <div
@@ -440,14 +443,14 @@ export function CommandPalette() {
         aria-labelledby="command-palette-title"
         tabIndex={-1}
         onKeyDown={(ev) => trapFocusKeyDown(ev, dialogRef.current)}
-        className="w-full max-w-lg rounded-lg bg-surface-raised border border-border-bright shadow-2xl overflow-hidden focus:outline-none"
+        className="ui-enter-dialog [animation-duration:200ms] w-full max-w-lg rounded-lg bg-surface-raised border border-border-bright shadow-2xl overflow-hidden focus:outline-none"
         onClick={(ev) => ev.stopPropagation()}
       >
         <h2 id="command-palette-title" className="sr-only">
           Command Palette
         </h2>
 
-        <div className="px-3.5 py-2.5 border-b border-border bg-sunken flex items-center gap-2.5 focus-within:border-accent/60 transition-colors">
+        <div className="px-3.5 py-2.5 border-b border-border bg-sunken flex items-center gap-2.5 focus-within:border-accent/60 transition-[border-color] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none">
           <Search
             aria-hidden="true"
             className="w-4 h-4 text-ink-muted shrink-0"
@@ -497,7 +500,7 @@ export function CommandPalette() {
             type="button"
             onClick={() => setPaletteOpen(false)}
             aria-label="Close Command Palette"
-            className="px-1.5 py-0.5 rounded-sm bg-surface-raised border border-border text-[10px] font-mono text-ink-muted hover:text-ink hover:border-border-bright cursor-pointer transition-colors shrink-0"
+            className={`px-1.5 py-0.5 rounded-sm bg-surface-raised border border-border text-[10px] font-mono text-ink-muted hover:text-ink focus-visible:text-ink hover:bg-surface-hover focus-visible:bg-surface-hover hover:border-border-bright focus-visible:border-border-bright cursor-pointer shrink-0 ${BUTTON_MOTION_CLASS}`}
           >
             <kbd className="font-mono">ESC</kbd>
           </button>
@@ -510,7 +513,7 @@ export function CommandPalette() {
           className="max-h-[55dvh] sm:max-h-80 overflow-y-auto p-1.5"
         >
           {flatMatches.length === 0 ? (
-            <div className="px-4 py-8 text-center space-y-1.5">
+            <div className="ui-enter-fade px-4 py-8 text-center space-y-1.5">
               <Search
                 aria-hidden="true"
                 className="w-4 h-4 text-ink-muted mx-auto"
@@ -535,9 +538,15 @@ export function CommandPalette() {
                 >
                   <div
                     id={headingId}
-                    className="label-display px-2.5 pt-1 pb-1 text-[10px] font-medium text-ink-muted select-none"
+                    className="label-display px-2.5 pt-1 pb-1 text-[10px] font-medium text-ink-muted select-none flex items-center justify-between gap-2"
                   >
-                    {group.name}
+                    <span>{group.name}</span>
+                    <span
+                      aria-hidden="true"
+                      className="font-mono text-[9px] text-ink-muted/70 tabular-nums"
+                    >
+                      {group.items.length}
+                    </span>
                   </div>
                   {group.items.map(({ action: act, flatIndex }) => {
                     const isActive = flatIndex === clampedIndex;
@@ -557,10 +566,10 @@ export function CommandPalette() {
                         aria-selected={isActive}
                         onMouseEnter={() => setActiveIndex(flatIndex)}
                         onClick={() => runAction(act)}
-                        className={`w-full px-2.5 py-2 rounded-md flex items-center justify-between gap-3 text-left cursor-pointer transition-colors border-y border-r border-l-2 ${
+                        className={`w-full px-2.5 py-2 rounded-md flex items-center justify-between gap-3 text-left cursor-pointer transition-[background-color,border-color,color] duration-100 ease-standard motion-reduce:transition-none border-y border-r border-l-2 ${
                           isActive
                             ? "bg-surface-active text-ink border-l-accent border-y-border/60 border-r-border/60"
-                            : "bg-transparent text-ink-secondary hover:bg-surface-hover hover:text-ink border-l-transparent border-y-transparent border-r-transparent"
+                            : "bg-transparent text-ink-secondary hover:bg-surface-hover focus-visible:bg-surface-hover hover:text-ink focus-visible:text-ink border-l-transparent border-y-transparent border-r-transparent"
                         }`}
                       >
                         <div className="min-w-0">
@@ -578,7 +587,7 @@ export function CommandPalette() {
                           {isActive && (
                             <kbd
                               aria-hidden="true"
-                              className="px-1.5 py-0.5 rounded-sm text-[10px] font-mono bg-sunken border border-accent/40 text-accent"
+                              className="ui-enter-fade px-1.5 py-0.5 rounded-sm text-[10px] font-mono bg-sunken border border-accent/40 text-accent"
                             >
                               ↵
                             </kbd>

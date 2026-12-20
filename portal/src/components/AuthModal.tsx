@@ -1,11 +1,15 @@
-import { Check, CheckCircle2, Copy, ExternalLink, Loader2, X } from "lucide-react";
+import { Check, CheckCircle2, Copy, ExternalLink, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as api from "../api";
 import { useApp } from "../store";
+import { RingProgress, Spinner } from "./ui/motion";
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const BUTTON_MOTION_CLASS =
+  "transition-[background-color,border-color,color,opacity,transform] duration-[var(--motion-duration-fast)] ease-standard active:duration-100 active:ease-snappy motion-safe:enabled:active:[transform:scale(0.97)] motion-reduce:transition-none";
 
 function trapFocusKeyDown(
   ev: React.KeyboardEvent<HTMLElement>,
@@ -227,9 +231,17 @@ export function AuthModal() {
     }, 1500);
   };
 
+  const authPhase = antigravityAuth.signed_in
+    ? "signed-in"
+    : !showInputView
+      ? "auto"
+      : isCodeMode
+        ? "code"
+        : "fallback";
+
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-canvas/80 backdrop-blur-xs flex items-center justify-center p-4"
+      className="ui-enter-backdrop fixed inset-0 z-50 bg-canvas/80 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={() => setAuthModalOpen(false)}
     >
       <div
@@ -240,7 +252,7 @@ export function AuthModal() {
         aria-describedby="auth-modal-desc"
         tabIndex={-1}
         onKeyDown={(ev) => trapFocusKeyDown(ev, dialogRef.current)}
-        className="w-full max-w-md rounded-lg bg-surface-raised border border-border shadow-2xl overflow-hidden focus:outline-none"
+        className="ui-enter-fade-rise [animation-duration:var(--motion-duration-panel)] w-full max-w-md rounded-lg bg-surface-raised border border-border shadow-2xl overflow-hidden focus:outline-none"
         onClick={(ev) => ev.stopPropagation()}
       >
         {/* Header */}
@@ -270,7 +282,7 @@ export function AuthModal() {
             onClick={() => setAuthModalOpen(false)}
             aria-label="Close Google Antigravity Sign-In"
             title="Close (Esc)"
-            className="min-h-8 min-w-8 flex items-center justify-center rounded-md text-ink-secondary hover:text-ink hover:bg-surface-hover transition-colors cursor-pointer shrink-0"
+            className={`min-h-8 min-w-8 flex items-center justify-center rounded-md text-ink-secondary hover:text-ink focus-visible:text-ink hover:bg-surface-hover focus-visible:bg-surface-hover cursor-pointer shrink-0 ${BUTTON_MOTION_CLASS}`}
           >
             <X aria-hidden="true" className="w-4 h-4" />
           </button>
@@ -279,7 +291,7 @@ export function AuthModal() {
         {/* Body */}
         <div className="p-5 space-y-4">
           {antigravityAuth.signed_in ? (
-            <div className="space-y-4">
+            <div key={authPhase} className="ui-enter-fade space-y-4">
               <div className="rounded-md bg-success/10 border border-success/30 p-4 space-y-2.5">
                 <div className="flex items-center gap-2 text-success">
                   <CheckCircle2
@@ -312,25 +324,26 @@ export function AuthModal() {
               <button
                 type="button"
                 onClick={finishGoogleSignIn}
-                className="w-full h-9 px-4 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer transition-colors"
+                className={`w-full h-9 px-4 rounded-md bg-primary hover:bg-primary/90 focus-visible:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer ${BUTTON_MOTION_CLASS}`}
               >
                 Done
               </button>
             </div>
           ) : !showInputView ? (
             /* Pixel 7 Pro Loopback (mode === "auto") */
-            <>
+            <div key={authPhase} className="ui-enter-fade space-y-4">
               <div className="flex flex-col items-center text-center pt-2 pb-1 space-y-3.5">
-                {/* Restrained status ring */}
-                <div className="relative w-14 h-14 flex items-center justify-center">
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-0 rounded-full border border-accent/40 motion-safe:animate-pulse"
-                  />
-                  <div className="relative w-11 h-11 rounded-full bg-sunken border border-border-bright flex items-center justify-center">
+                {/* Compositor-rotated indeterminate progress ring */}
+                <RingProgress
+                  value={null}
+                  size={56}
+                  strokeWidth={2}
+                  tone="accent"
+                >
+                  <div className="w-11 h-11 rounded-full bg-sunken border border-border-bright flex items-center justify-center">
                     <GoogleMark className="w-5 h-5" />
                   </div>
-                </div>
+                </RingProgress>
 
                 <div className="space-y-1.5 max-w-sm">
                   <h3 className="text-sm font-semibold text-ink">
@@ -347,7 +360,7 @@ export function AuthModal() {
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sunken border border-accent/40 text-[11px] font-mono text-ink">
                   <span
                     aria-hidden="true"
-                    className="w-1.5 h-1.5 rounded-full bg-accent motion-safe:animate-pulse"
+                    className="w-1.5 h-1.5 rounded-full bg-accent motion-safe:animate-status-pulse"
                   />
                   <span>
                     {antigravityAuth.callback_port > 0
@@ -366,15 +379,13 @@ export function AuthModal() {
                     setPasteFallback(false);
                     void startGoogleCodeLogin();
                   }}
-                  className="w-full h-9 px-3.5 rounded-md bg-surface hover:bg-surface-hover disabled:opacity-50 disabled:cursor-not-allowed border border-border hover:border-border-bright inline-flex items-center justify-between gap-2 text-left text-xs font-medium text-ink transition-colors cursor-pointer"
+                  className={`w-full h-9 px-3.5 rounded-md bg-surface hover:bg-surface-hover focus-visible:bg-surface-hover disabled:cursor-not-allowed border border-border hover:border-border-bright focus-visible:border-border-bright inline-flex items-center justify-between gap-2 text-left text-xs font-medium text-ink cursor-pointer ${
+                    authModalBusy ? "disabled:opacity-75" : "disabled:opacity-45"
+                  } ${BUTTON_MOTION_CLASS}`}
                 >
                   <span className="inline-flex items-center gap-2 min-w-0">
                     {authModalBusy && (
-                      <Loader2
-                        data-icon="inline-start"
-                        aria-hidden="true"
-                        className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none shrink-0"
-                      />
+                      <Spinner size="sm" data-icon="inline-start" />
                     )}
                     <span className="truncate">
                       {authModalBusy
@@ -392,30 +403,30 @@ export function AuthModal() {
                     onClick={() => {
                       void startOneClickGoogleLogin();
                     }}
-                    className="inline-flex items-center gap-1.5 text-[11px] text-ink-secondary hover:text-ink disabled:opacity-50 disabled:cursor-not-allowed py-1 cursor-pointer transition-colors"
+                    className={`inline-flex items-center gap-1.5 text-[11px] text-ink-secondary hover:text-ink focus-visible:text-ink disabled:cursor-not-allowed py-1 rounded-sm cursor-pointer ${
+                      authModalBusy
+                        ? "disabled:opacity-75"
+                        : "disabled:opacity-45"
+                    } ${BUTTON_MOTION_CLASS}`}
                   >
                     {authModalBusy && (
-                      <Loader2
-                        data-icon="inline-start"
-                        aria-hidden="true"
-                        className="w-3 h-3 animate-spin motion-reduce:animate-none shrink-0"
-                      />
+                      <Spinner size="xs" data-icon="inline-start" />
                     )}
                     <span>↻ Re-open on Phone</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setPasteFallback(true)}
-                    className="text-[11px] text-ink-muted hover:text-ink py-1 cursor-pointer transition-colors"
+                    className={`text-[11px] text-ink-muted hover:text-ink focus-visible:text-ink py-1 rounded-sm cursor-pointer ${BUTTON_MOTION_CLASS}`}
                   >
                     Paste Callback URL Fallback
                   </button>
                 </div>
               </div>
-            </>
+            </div>
           ) : (
             /* Remote Browser Code Flow OR Callback URL Fallback */
-            <div className="space-y-3.5">
+            <div key={authPhase} className="ui-enter-fade space-y-3.5">
               <div className="space-y-1">
                 <h3
                   id="auth-code-heading"
@@ -443,7 +454,7 @@ export function AuthModal() {
                         "noopener,noreferrer",
                       );
                     }}
-                    className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer transition-colors"
+                    className={`flex-1 h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-md bg-primary hover:bg-primary/90 focus-visible:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer ${BUTTON_MOTION_CLASS}`}
                   >
                     <span>Open Sign-In Here</span>
                     <ExternalLink
@@ -455,13 +466,13 @@ export function AuthModal() {
                   <button
                     type="button"
                     onClick={handleCopyAuthUrl}
-                    className="h-9 px-2.5 rounded-md bg-transparent hover:bg-surface-hover border border-border hover:border-border-bright text-ink text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                    className={`h-9 px-2.5 rounded-md bg-transparent hover:bg-surface-hover focus-visible:bg-surface-hover border border-border hover:border-border-bright focus-visible:border-border-bright text-ink text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${BUTTON_MOTION_CLASS}`}
                   >
                     {copiedUrl ? (
                       <Check
                         data-icon="inline-start"
                         aria-hidden="true"
-                        className="w-3.5 h-3.5 text-success shrink-0"
+                        className="ui-enter-fade w-3.5 h-3.5 text-success shrink-0"
                       />
                     ) : (
                       <Copy
@@ -512,7 +523,7 @@ export function AuthModal() {
                       }
                     }}
                     placeholder="Paste code or http://localhost:... callback URL"
-                    className={`flex-1 min-w-0 h-9 bg-sunken border rounded-md px-3 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/35 disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
+                    className={`flex-1 min-w-0 h-9 bg-sunken border rounded-md px-3 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/35 disabled:opacity-50 disabled:cursor-not-allowed transition-[background-color,border-color,color] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none ${
                       authModalError ? "border-error/60" : "border-border"
                     }`}
                   />
@@ -523,14 +534,12 @@ export function AuthModal() {
                     onClick={() => {
                       void submitCode(codeInput);
                     }}
-                    className="h-9 px-3.5 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-primary-foreground text-xs font-semibold cursor-pointer transition-colors inline-flex items-center justify-center gap-1.5 shrink-0"
+                    className={`h-9 px-3.5 rounded-md bg-primary hover:bg-primary/90 focus-visible:bg-primary/90 disabled:cursor-not-allowed text-primary-foreground text-xs font-semibold cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0 ${
+                      submitting ? "disabled:opacity-75" : "disabled:opacity-45"
+                    } ${BUTTON_MOTION_CLASS}`}
                   >
                     {submitting && (
-                      <Loader2
-                        data-icon="inline-start"
-                        aria-hidden="true"
-                        className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none shrink-0"
-                      />
+                      <Spinner size="sm" data-icon="inline-start" />
                     )}
                     <span>{submitting ? "Verifying..." : "Verify"}</span>
                   </button>
@@ -544,7 +553,7 @@ export function AuthModal() {
                       setPasteFallback(false);
                       void startOneClickGoogleLogin();
                     }}
-                    className="text-ink-secondary hover:text-ink underline underline-offset-2 cursor-pointer transition-colors"
+                    className={`text-ink-secondary hover:text-ink focus-visible:text-ink underline underline-offset-2 rounded-sm cursor-pointer ${BUTTON_MOTION_CLASS}`}
                   >
                     ← Back to Pixel 7 Pro auto sign-in
                   </button>
@@ -557,7 +566,7 @@ export function AuthModal() {
             <div
               id="auth-modal-error"
               role="alert"
-              className="rounded-md bg-error/10 border border-error/35 px-3 py-2 text-[11px] font-mono text-error break-words"
+              className="ui-enter-notice rounded-md bg-error/10 border border-error/35 px-3 py-2 text-[11px] font-mono text-error break-words"
             >
               {authModalError}
             </div>
@@ -577,7 +586,7 @@ export function AuthModal() {
             onClick={() => {
               void cancelGoogleLogin();
             }}
-            className="h-8 px-3 rounded-md bg-transparent hover:bg-surface-hover border border-border hover:border-border-bright text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer transition-colors"
+            className={`h-8 px-3 rounded-md bg-transparent hover:bg-surface-hover focus-visible:bg-surface-hover border border-border hover:border-border-bright focus-visible:border-border-bright text-xs font-medium text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer ${BUTTON_MOTION_CLASS}`}
           >
             Cancel
           </button>

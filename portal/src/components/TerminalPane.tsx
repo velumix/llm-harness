@@ -2,7 +2,6 @@ import {
   ArrowDown,
   Check,
   Copy,
-  Loader2,
   Play,
   Square,
   Terminal,
@@ -12,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { copyToClipboard } from "../api";
 import { useApp } from "../store";
 import { formatDuration, shortTime } from "../types";
+import { ProgressBar, Spinner } from "./ui/motion";
 
 type StreamFilter = "all" | "stdout" | "stderr" | "system";
 
@@ -21,6 +21,9 @@ const STREAM_FILTERS: { id: StreamFilter; label: string }[] = [
   { id: "stderr", label: "stderr" },
   { id: "system", label: "system" },
 ];
+
+const BTN_MOTION =
+  "transition-[background-color,border-color,color,opacity,transform,scale] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none motion-safe:active:scale-[0.98] disabled:active:scale-100";
 
 export function TerminalPane() {
   const {
@@ -179,7 +182,7 @@ export function TerminalPane() {
         : "border-border-subtle bg-sunken text-ink-muted";
   const wsDotClass =
     wsStatus === "streaming" || wsStatus === "connecting"
-      ? "bg-accent/80 motion-safe:animate-pulse"
+      ? "bg-accent/80 motion-safe:animate-status-pulse"
       : wsStatus === "error"
         ? "bg-error"
         : "bg-ink-muted";
@@ -233,10 +236,10 @@ export function TerminalPane() {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setStreamFilter(f.id)}
-                className={`px-2 py-0.5 rounded-sm text-[10px] font-mono cursor-pointer transition-colors flex items-center gap-1 tabular-nums shrink-0 ${
+                className={`px-2 py-0.5 rounded-sm text-[10px] font-mono cursor-pointer flex items-center gap-1 tabular-nums shrink-0 ${BTN_MOTION} ${
                   active
                     ? "bg-surface-active text-ink border border-border-bright"
-                    : "text-ink-muted hover:text-ink-secondary border border-transparent hover:bg-surface-hover"
+                    : "text-ink-muted hover:text-ink-secondary focus-visible:text-ink-secondary border border-transparent hover:bg-surface-hover focus-visible:bg-surface-hover"
                 }`}
               >
                 <span>{f.label}</span>
@@ -253,9 +256,9 @@ export function TerminalPane() {
             onClick={() => void cancelSelected()}
             aria-label="Send Ctrl+C abort signal"
             title="Abort active run (Ctrl+C)"
-            className={`flex items-center gap-1 px-2 py-0.5 rounded-sm border text-[10px] font-mono transition-colors ${
+            className={`flex items-center gap-1 px-2 py-0.5 rounded-sm border text-[10px] font-mono ${BTN_MOTION} ${
               isSelectedActive
-                ? "bg-error/10 hover:bg-error/20 border-error/30 text-error cursor-pointer"
+                ? "bg-error/10 hover:bg-error/20 focus-visible:bg-error/20 border-error/30 text-error cursor-pointer"
                 : "hidden"
             }`}
           >
@@ -268,12 +271,12 @@ export function TerminalPane() {
             disabled={visibleLines.length === 0}
             onClick={handleCopyOutput}
             aria-label="Copy terminal output"
-            className="flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-raised hover:bg-surface-hover disabled:opacity-40 disabled:pointer-events-none border border-border hover:border-border-bright text-[10px] font-mono text-ink-secondary hover:text-ink cursor-pointer transition-colors"
+            className={`flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-raised hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-40 disabled:pointer-events-none border border-border hover:border-border-bright focus-visible:border-border-bright text-[10px] font-mono text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer ${BTN_MOTION}`}
           >
             {copied ? (
-              <Check className="w-2.5 h-2.5 text-success" />
+              <Check key="copied" className="w-2.5 h-2.5 text-success ui-enter-fade" />
             ) : (
-              <Copy className="w-2.5 h-2.5" />
+              <Copy key="copy" className="w-2.5 h-2.5 ui-enter-fade" />
             )}
             <span>{copied ? "Copied" : "Copy"}</span>
           </button>
@@ -283,7 +286,7 @@ export function TerminalPane() {
             disabled={terminalLines.length === 0}
             onClick={clearTerminalLines}
             aria-label="Clear terminal output"
-            className="flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-raised hover:bg-surface-hover disabled:opacity-40 disabled:pointer-events-none border border-border hover:border-border-bright text-[10px] font-mono text-ink-muted hover:text-ink cursor-pointer transition-colors"
+            className={`flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-raised hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-40 disabled:pointer-events-none border border-border hover:border-border-bright focus-visible:border-border-bright text-[10px] font-mono text-ink-muted hover:text-ink focus-visible:text-ink cursor-pointer ${BTN_MOTION}`}
           >
             <Trash2 className="w-2.5 h-2.5" />
             <span>Clear</span>
@@ -292,11 +295,21 @@ export function TerminalPane() {
       </div>
 
       {/* Streaming Monospace Lines — Pure Black (#000000), fg #f0e6d2 hierarchy, canonical log anatomy */}
-      <div
-        ref={viewportRef}
-        onScroll={handleViewportScroll}
-        className="flex-1 overflow-y-auto px-2.5 sm:px-3.5 py-2 font-mono text-[13px] leading-relaxed bg-terminal text-terminal-foreground"
-      >
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        {(isSelectedActive || executing) && (
+          <ProgressBar
+            value={null}
+            tone="accent"
+            size="xs"
+            label="Terminal command running"
+            className="pointer-events-none absolute top-0 inset-x-0 z-10 rounded-none"
+          />
+        )}
+        <div
+          ref={viewportRef}
+          onScroll={handleViewportScroll}
+          className="flex-1 overflow-y-auto px-2.5 sm:px-3.5 py-2 font-mono text-[13px] leading-relaxed bg-terminal text-terminal-foreground"
+        >
         {visibleLines.length === 0 ? (
           <div className="text-terminal-foreground/45 py-2.5 px-1">
             $ Ready. Type a Termux command below or select a run from the Job Queue.
@@ -352,7 +365,9 @@ export function TerminalPane() {
               return (
                 <div
                   key={line.uid}
-                  className={`flex items-baseline gap-2 sm:gap-2.5 py-1 px-1.5 transition-colors ${rowWash}`}
+                  className={`flex items-baseline gap-2 sm:gap-2.5 py-1 px-1.5 transition-colors duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none ${
+                    isCommandEcho ? "ui-enter-fade" : ""
+                  } ${rowWash}`}
                 >
                   <span className="w-[4.5rem] shrink-0 text-[11px] text-terminal-foreground/40 select-none tabular-nums">
                     {tsLabel}
@@ -378,6 +393,7 @@ export function TerminalPane() {
             })}
           </div>
         )}
+        </div>
       </div>
 
       {showJumpBottom && (
@@ -385,7 +401,7 @@ export function TerminalPane() {
           type="button"
           onClick={scrollToBottom}
           aria-label="Jump to bottom of terminal output"
-          className="absolute right-4 bottom-12 z-10 flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-raised/95 hover:bg-surface-hover border border-border-bright text-[11px] font-mono text-ink cursor-pointer transition-colors"
+          className={`ui-enter-toast absolute right-4 bottom-12 z-10 flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-raised/95 hover:bg-surface-hover focus-visible:bg-surface-hover border border-border-bright text-[11px] font-mono text-ink cursor-pointer ${BTN_MOTION}`}
         >
           <ArrowDown className="w-3 h-3" />
           <span>Jump to bottom</span>
@@ -393,7 +409,7 @@ export function TerminalPane() {
       )}
 
       {/* Direct Termux Shell Command Bar */}
-      <div className="shrink-0 px-3 sm:px-3.5 py-2 bg-terminal border-t border-border focus-within:border-t-accent/60 flex items-center gap-2 font-mono transition-colors">
+      <div className="shrink-0 px-3 sm:px-3.5 py-2 bg-terminal border-t border-border focus-within:border-t-accent/60 flex items-center gap-2 font-mono transition-colors duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none">
         <span className="text-terminal-foreground text-[13px] font-medium select-none shrink-0">
           <span className="hidden sm:inline">u0_a329@pixel7pro:~</span>
           <span className="text-accent">$</span>
@@ -418,13 +434,10 @@ export function TerminalPane() {
           disabled={!terminalCmd.trim() || executing}
           aria-busy={executing}
           aria-label="Execute shell command"
-          className="min-h-8 sm:min-h-0 px-2.5 py-1 rounded-sm bg-primary hover:bg-primary/90 text-primary-foreground disabled:bg-surface-raised disabled:text-ink-muted disabled:border disabled:border-border-subtle disabled:pointer-events-none text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+          className={`min-h-8 sm:min-h-0 px-2.5 py-1 rounded-sm bg-primary hover:bg-primary/90 focus-visible:bg-primary/90 text-primary-foreground disabled:bg-surface-raised disabled:text-ink-muted disabled:border disabled:border-border-subtle disabled:pointer-events-none text-[11px] font-semibold flex items-center gap-1 cursor-pointer shrink-0 ${BTN_MOTION}`}
         >
           {executing ? (
-            <Loader2
-              data-icon="inline-start"
-              className="w-2.5 h-2.5 animate-spin motion-reduce:animate-none"
-            />
+            <Spinner data-icon="inline-start" size="xs" />
           ) : (
             <Play data-icon="inline-start" className="w-2.5 h-2.5 fill-current" />
           )}

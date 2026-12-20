@@ -110,6 +110,28 @@
   --theme-radius: var(--radius);
   --theme-spacing-mul: 1;
   --theme-density: comfortable;
+
+  /* 1.5 Motion tokens (compositor-first: transform/opacity only for continuous motion) */
+  --motion-duration-instant: 90ms;
+  --motion-duration-fast: 140ms;
+  --motion-duration-base: 180ms;
+  --motion-duration-normal: var(--motion-duration-base);
+  --motion-duration-medium: 220ms;
+  --motion-duration-panel: var(--motion-duration-medium);
+  --motion-duration-data: 240ms;
+  --motion-duration-exit: 110ms;
+
+  --motion-duration-spin: 750ms;
+  --motion-duration-indeterminate: 1400ms;
+  --motion-duration-shimmer: 1600ms;
+  --motion-duration-pulse: 2200ms;
+
+  --motion-ease-snappy: cubic-bezier(0.2, 0, 0, 1);
+  --motion-ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --motion-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --motion-ease-linear: linear;
 }
 
 /* ========================================================================== */
@@ -178,6 +200,24 @@
   --radius-md: var(--radius);
   --radius-lg: calc(var(--radius) * 1.5);
   --radius-xl: calc(var(--radius) * 2);
+
+  /* Motion timing curves & animations (Tailwind v4 ease-* and animate-* utilities) */
+  --ease-snappy: var(--motion-ease-snappy);
+  --ease-standard: var(--motion-ease-standard);
+  --ease-out-expo: var(--motion-ease-out);
+  --ease-in-fast: var(--motion-ease-in);
+
+  --animate-spin-fast: ui-spin var(--motion-duration-spin) var(--motion-ease-linear) infinite;
+  --animate-progress-indeterminate: ui-progress-indeterminate var(--motion-duration-indeterminate) var(--motion-ease-in-out) infinite;
+  --animate-skeleton-shimmer: ui-skeleton-shimmer var(--motion-duration-shimmer) var(--motion-ease-linear) infinite;
+  --animate-status-pulse: ui-status-pulse var(--motion-duration-pulse) var(--motion-ease-in-out) infinite;
+  --animate-fade-in: ui-fade-in var(--motion-duration-fast) var(--motion-ease-out) both;
+  --animate-fade-rise: ui-fade-rise var(--motion-duration-base) var(--motion-ease-out) both;
+  --animate-dialog-in: ui-dialog-in var(--motion-duration-normal) var(--motion-ease-out) both;
+  --animate-drawer-right-in: ui-drawer-right-in var(--motion-duration-panel) var(--motion-ease-out) both;
+  --animate-drawer-left-in: ui-drawer-left-in var(--motion-duration-panel) var(--motion-ease-out) both;
+  --animate-toast-in: ui-toast-in var(--motion-duration-normal) var(--motion-ease-out) both;
+  --animate-notice-in: ui-notice-in var(--motion-duration-fast) var(--motion-ease-out) both;
 }
 
 /* ========================================================================== */
@@ -245,19 +285,248 @@
     background-color: var(--border-default);
     border-radius: 9999px;
   }
-  *::-webkit-scrollbar-thumb:hover {
-    background-color: var(--border-bright);
+  @media (hover: hover) {
+    *::-webkit-scrollbar-thumb:hover {
+      background-color: var(--border-bright);
+    }
+  }
+}
+
+/* ========================================================================== */
+/* 3.5 Motion Keyframes, Primitive Helpers & Reduced-Motion Fallbacks         */
+/* Compositor-only transform/opacity keyframes; will-change scoped strictly   */
+/* to actively animating loaders under prefers-reduced-motion: no-preference. */
+/* ========================================================================== */
+
+@keyframes ui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ui-progress-indeterminate {
+  0% {
+    transform: translateX(-100%) scaleX(0.32);
+  }
+  50% {
+    transform: translateX(65%) scaleX(0.52);
+  }
+  100% {
+    transform: translateX(220%) scaleX(0.28);
+  }
+}
+
+@keyframes ui-skeleton-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes ui-status-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-fade-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ui-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ui-drawer-right-in {
+  from {
+    opacity: 0.7;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes ui-drawer-left-in {
+  from {
+    opacity: 0.7;
+    transform: translateX(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes ui-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ui-notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Primitive loader animations */
+.ui-progress-indeterminate {
+  animation: var(--animate-progress-indeterminate);
+}
+
+.ui-skeleton {
+  contain: paint;
+}
+
+.ui-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--midground-base) 8%, transparent) 50%,
+    transparent 100%
+  );
+  animation: var(--animate-skeleton-shimmer);
+  pointer-events: none;
+}
+
+.ui-spinner,
+.ui-ring-indeterminate {
+  animation: var(--animate-spin-fast);
+}
+
+/* Mount-only panel/overlay entrance helpers */
+.ui-enter-backdrop {
+  animation: var(--animate-fade-in);
+}
+
+.ui-enter-fade {
+  animation: var(--animate-fade-in);
+}
+
+.ui-enter-fade-rise {
+  animation: var(--animate-fade-rise);
+}
+
+.ui-enter-dialog {
+  animation: var(--animate-dialog-in);
+}
+
+.ui-enter-drawer-right {
+  animation: var(--animate-drawer-right-in);
+}
+
+.ui-enter-drawer-left {
+  animation: var(--animate-drawer-left-in);
+}
+
+.ui-enter-toast {
+  animation: var(--animate-toast-in);
+}
+
+.ui-enter-notice {
+  animation: var(--animate-notice-in);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-progress-indeterminate,
+  .ui-skeleton::after,
+  .ui-spinner,
+  .ui-ring-indeterminate {
+    will-change: transform;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
-      scroll-behavior: auto !important;
-    }
+  /* Collapse spatial entrance animations to opacity-only at final position. */
+  .ui-enter-fade-rise,
+  .ui-enter-dialog,
+  .ui-enter-drawer-right,
+  .ui-enter-drawer-left,
+  .ui-enter-toast,
+  .ui-enter-notice {
+    animation-name: ui-fade-in !important;
+    transform: none !important;
+  }
+
+  /* Keep indeterminate progress bars visibly filled (static striped/tinted bar)
+   * instead of frozen off-canvas at translateX(220%). */
+  .ui-progress-indeterminate {
+    animation: none !important;
+    width: 100% !important;
+    transform: none !important;
+    opacity: 0.55;
+    background-color: color-mix(in srgb, currentColor 20%, transparent);
+    background-image: repeating-linear-gradient(
+      -45deg,
+      currentColor 0 6px,
+      transparent 6px 12px
+    );
+  }
+
+  /* Show calm static placeholder surface with zero shimmer layer. */
+  .ui-skeleton::after {
+    display: none !important;
+  }
+
+  /* Keep spinner and indeterminate ring static at 12 o'clock (never hidden). */
+  .ui-spinner,
+  .ui-ring-indeterminate {
+    animation: none !important;
+    transform: none !important;
   }
 }
 
@@ -395,10 +664,17 @@
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
-.md-prose .md-copy-btn:hover {
+.md-prose .md-copy-btn:focus-visible {
   background: var(--surface-hover);
   border-color: var(--brand-accent-base);
   color: var(--text-primary);
+}
+@media (hover: hover) {
+  .md-prose .md-copy-btn:hover {
+    background: var(--surface-hover);
+    border-color: var(--brand-accent-base);
+    color: var(--text-primary);
+  }
 }
 .md-prose .md-code-block pre {
   margin: 0;
@@ -445,8 +721,13 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.md-prose a:hover {
+.md-prose a:focus-visible {
   color: var(--text-primary);
+}
+@media (hover: hover) {
+  .md-prose a:hover {
+    color: var(--text-primary);
+  }
 }
 .md-prose hr {
   border: 0;

@@ -19,6 +19,9 @@ interface NavItem {
   onSelect?: () => void;
 }
 
+const RAIL_BTN_MOTION =
+  "transition-[background-color,border-color,color,opacity,transform,translate,scale] duration-150 active:duration-100 ease-standard motion-safe:[@media(hover:hover)]:hover:-translate-y-px motion-safe:focus-visible:-translate-y-px enabled:motion-safe:active:translate-y-0 enabled:motion-safe:active:scale-[0.97] motion-reduce:transition-none";
+
 export function ActivityRail() {
   const {
     view,
@@ -70,6 +73,7 @@ export function ActivityRail() {
   ];
 
   const telemetryAlert = Boolean(healthErr) || (stats.mem_used_pct || 0) >= 85;
+  const activeIndex = items.findIndex((item) => item.id === view);
 
   return (
     <nav
@@ -80,8 +84,17 @@ export function ActivityRail() {
         <div
           role="group"
           aria-label="Workspaces"
-          className="flex flex-col items-center gap-1"
+          className="relative flex flex-col items-center gap-1"
         >
+          <span
+            aria-hidden="true"
+            data-slot="rail-active-indicator"
+            className="ui-enter-fade pointer-events-none absolute -left-1.5 top-1.5 h-6 w-[2px] rounded-r-sm bg-accent transition-[transform,opacity] duration-[var(--motion-duration-normal)] ease-out-expo motion-reduce:transition-none"
+            style={{
+              opacity: activeIndex >= 0 ? 1 : 0,
+              transform: `translateY(calc(${Math.max(0, activeIndex)} * var(--spacing) * 10))`,
+            }}
+          />
           {items.map((item) => {
             const Icon = item.icon;
             const active = view === item.id;
@@ -104,23 +117,17 @@ export function ActivityRail() {
                   item.onSelect?.();
                   setView(item.id);
                 }}
-                className={`group relative w-9 h-9 rounded-md flex items-center justify-center cursor-pointer transition-colors duration-150 motion-reduce:transition-none ${
+                className={`group relative w-9 h-9 rounded-md flex items-center justify-center cursor-pointer ${RAIL_BTN_MOTION} ${
                   active
                     ? "bg-surface-active text-ink"
-                    : "text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active"
+                    : "text-ink-secondary hover:text-ink hover:bg-surface-hover focus-visible:text-ink focus-visible:bg-surface-hover active:bg-surface-active"
                 }`}
               >
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute -left-1.5 top-1.5 bottom-1.5 w-[2px] rounded-r-sm bg-accent"
-                  />
-                )}
                 <Icon className="w-4 h-4" />
                 {showActiveRunDot && (
                   <span
                     aria-hidden="true"
-                    className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-accent"
+                    className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-accent motion-safe:animate-status-pulse"
                   />
                 )}
                 {showTelemetryDot && (
@@ -148,10 +155,10 @@ export function ActivityRail() {
               : "Show Job Queue Sidebar (Ctrl+B)"
           }
           onClick={() => setSidebarOpen((v) => !v)}
-          className={`w-9 h-9 rounded-md border flex items-center justify-center cursor-pointer transition-colors duration-150 motion-reduce:transition-none ${
+          className={`w-9 h-9 rounded-md border flex items-center justify-center cursor-pointer ${RAIL_BTN_MOTION} ${
             sidebarOpen
-              ? "text-ink bg-surface-raised border-border-subtle hover:bg-surface-hover active:bg-surface-active"
-              : "text-ink-secondary border-transparent hover:text-ink hover:bg-surface-hover active:bg-surface-active"
+              ? "text-ink bg-surface-raised border-border-subtle hover:bg-surface-hover focus-visible:bg-surface-hover active:bg-surface-active"
+              : "text-ink-secondary border-transparent hover:text-ink hover:bg-surface-hover focus-visible:text-ink focus-visible:bg-surface-hover active:bg-surface-active"
           }`}
         >
           {sidebarOpen ? (
@@ -172,7 +179,7 @@ export function ActivityRail() {
           aria-label="Command Palette"
           title="Command Palette (Ctrl+K)"
           onClick={() => setPaletteOpen(true)}
-          className="w-9 h-9 rounded-md flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active cursor-pointer transition-colors duration-150 motion-reduce:transition-none"
+          className={`w-9 h-9 rounded-md flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-surface-hover focus-visible:text-ink focus-visible:bg-surface-hover active:bg-surface-active cursor-pointer ${RAIL_BTN_MOTION}`}
         >
           <Command className="w-4 h-4" aria-hidden="true" />
         </button>
@@ -185,7 +192,7 @@ export function ActivityRail() {
             void refreshSettings();
             setSettingsOpen(true);
           }}
-          className="w-9 h-9 rounded-md flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-surface-hover active:bg-surface-active cursor-pointer transition-colors duration-150 motion-reduce:transition-none"
+          className={`w-9 h-9 rounded-md flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-surface-hover focus-visible:text-ink focus-visible:bg-surface-hover active:bg-surface-active cursor-pointer ${RAIL_BTN_MOTION}`}
         >
           <Settings className="w-4 h-4" aria-hidden="true" />
         </button>

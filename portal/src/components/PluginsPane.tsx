@@ -4,7 +4,6 @@ import {
   ChevronUp,
   Code2,
   FolderCode,
-  Loader2,
   Play,
   Plus,
   Puzzle,
@@ -20,8 +19,12 @@ import { createPortal } from "react-dom";
 import * as api from "../api";
 import { useApp } from "../store";
 import type { PluginArg, PluginDetail, PluginManifest } from "../types";
+import { ProgressBar, Skeleton, Spinner } from "./ui/motion";
 
 const PLUGIN_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+
+const BTN_MOTION =
+  "transition-[background-color,border-color,color,opacity,transform,scale] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none motion-safe:active:scale-[0.98] disabled:active:scale-100";
 
 const NEW_PLUGIN_TEMPLATE = `import json, sys
 
@@ -105,7 +108,7 @@ function DeletePluginDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-canvas/80 backdrop-blur-[1px] flex items-center justify-center p-4"
+      className="ui-enter-backdrop fixed inset-0 z-50 bg-canvas/80 backdrop-blur-[1px] flex items-center justify-center p-4"
       onMouseDown={(ev) => {
         if (ev.target === ev.currentTarget && !busy) {
           onCancel();
@@ -118,7 +121,7 @@ function DeletePluginDialog({
         aria-labelledby="delete-plugin-dialog-title"
         aria-describedby="delete-plugin-dialog-desc"
         data-slot="card"
-        className="w-full max-w-md rounded-lg bg-surface-raised border border-border shadow-2xl overflow-hidden"
+        className="ui-enter-dialog w-full max-w-md rounded-lg bg-surface-raised border border-border shadow-2xl overflow-hidden"
       >
         <div className="px-5 py-4 border-b border-border-subtle flex items-start gap-3">
           <div className="w-8 h-8 rounded-md bg-destructive/10 border border-destructive/30 flex items-center justify-center text-destructive shrink-0 mt-0.5">
@@ -149,7 +152,7 @@ function DeletePluginDialog({
             type="button"
             disabled={busy}
             onClick={onCancel}
-            className="px-3 py-1.5 rounded-md bg-surface-raised hover:bg-surface-hover disabled:opacity-50 border border-border hover:border-border-bright text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer transition-colors"
+            className={`px-3 py-1.5 rounded-md bg-surface-raised hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-50 border border-border hover:border-border-bright focus-visible:border-border-bright text-xs font-medium text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer ${BTN_MOTION}`}
           >
             Cancel
           </button>
@@ -160,13 +163,10 @@ function DeletePluginDialog({
             disabled={busy}
             aria-busy={busy}
             onClick={onConfirm}
-            className="px-3.5 py-1.5 rounded-md bg-destructive hover:bg-destructive/90 disabled:opacity-50 text-destructive-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            className={`px-3.5 py-1.5 rounded-md bg-destructive hover:bg-destructive/90 focus-visible:bg-destructive/90 disabled:opacity-50 text-destructive-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${BTN_MOTION}`}
           >
             {busy ? (
-              <Loader2
-                data-icon="inline-start"
-                className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none"
-              />
+              <Spinner data-icon="inline-start" size="sm" />
             ) : (
               <Trash2 data-icon="inline-start" className="w-3.5 h-3.5" />
             )}
@@ -212,6 +212,8 @@ export function PluginsPane() {
   const [edArgsJson, setEdArgsJson] = useState("[]");
   const [edCode, setEdCode] = useState("");
   const [edBusy, setEdBusy] = useState(false);
+  const [loadingPluginDetail, setLoadingPluginDetail] = useState(false);
+  const loadSeqRef = useRef(0);
   const [edMsg, setEdMsg] = useState<{
     kind: "ok" | "error";
     text: string;
@@ -219,10 +221,12 @@ export function PluginsPane() {
 
   const loadPluginIntoEditor = useCallback(
     async (name: string) => {
+      const reqSeq = ++loadSeqRef.current;
       setCreatingNew(false);
       setSelectedName(name);
       setRunError(null);
       setEdMsg(null);
+      setLoadingPluginDetail(true);
 
       const listed = pluginsInfo.plugins.find((p) => p.name === name);
       if (listed) {
@@ -240,6 +244,7 @@ export function PluginsPane() {
 
       try {
         const detail = await api.getPlugin(baseUrl, name);
+        if (loadSeqRef.current !== reqSeq) return;
         setEdSlug(detail.manifest.name);
         setEdTitle(detail.manifest.title);
         setEdDesc(detail.manifest.description);
@@ -254,10 +259,15 @@ export function PluginsPane() {
         setEdCode(detail.code);
         setArgValues(buildDefaultArgValues(detail.manifest.args ?? []));
       } catch (err) {
+        if (loadSeqRef.current !== reqSeq) return;
         setEdMsg({
           kind: "error",
           text: err instanceof Error ? err.message : String(err),
         });
+      } finally {
+        if (loadSeqRef.current === reqSeq) {
+          setLoadingPluginDetail(false);
+        }
       }
     },
     [baseUrl, pluginsInfo.plugins],
@@ -300,6 +310,8 @@ export function PluginsPane() {
   };
 
   const startNewPlugin = () => {
+    loadSeqRef.current += 1;
+    setLoadingPluginDetail(false);
     setCreatingNew(true);
     setSelectedName(null);
     setActiveTab("code");
@@ -485,7 +497,7 @@ export function PluginsPane() {
   };
 
   const inputFocusCls =
-    "focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/35";
+    "focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/35 focus-visible:border-accent transition-colors duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none";
 
   return (
     <section className="flex-1 min-h-0 flex flex-col md:flex-row bg-canvas overflow-hidden">
@@ -513,16 +525,18 @@ export function PluginsPane() {
               }}
               aria-label="Refresh plugins"
               title="Refresh plugins from Pixel 7 Pro"
-              className="p-1 rounded-sm bg-surface-raised hover:bg-surface-hover disabled:opacity-50 border border-border hover:border-border-bright text-ink-secondary hover:text-ink cursor-pointer transition-colors"
+              className={`p-1 rounded-sm bg-surface-raised hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-50 border border-border hover:border-border-bright focus-visible:border-border-bright text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer ${BTN_MOTION}`}
             >
-              <RefreshCw
-                className={`w-3 h-3 ${refreshingCatalog ? "animate-spin motion-reduce:animate-none" : ""}`}
-              />
+              {refreshingCatalog ? (
+                <Spinner size="xs" />
+              ) : (
+                <RefreshCw className="w-3 h-3" />
+              )}
             </button>
             <button
               type="button"
               onClick={startNewPlugin}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-surface-raised hover:bg-surface-hover border border-border hover:border-border-bright text-[11px] font-medium text-ink cursor-pointer transition-colors"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-surface-raised hover:bg-surface-hover focus-visible:bg-surface-hover border border-border hover:border-border-bright focus-visible:border-border-bright text-[11px] font-medium text-ink cursor-pointer ${BTN_MOTION}`}
             >
               <Plus className="w-3 h-3" />
               <span>New</span>
@@ -534,7 +548,7 @@ export function PluginsPane() {
               aria-label={
                 mobileCatalogOpen ? "Collapse plugin catalog" : "Expand plugin catalog"
               }
-              className="md:hidden p-1 rounded-sm bg-surface-raised hover:bg-surface-hover border border-border text-ink-secondary hover:text-ink cursor-pointer transition-colors"
+              className={`md:hidden p-1 rounded-sm bg-surface-raised hover:bg-surface-hover focus-visible:bg-surface-hover border border-border text-ink-secondary hover:text-ink focus-visible:text-ink cursor-pointer ${BTN_MOTION}`}
             >
               {mobileCatalogOpen ? (
                 <ChevronUp className="w-3.5 h-3.5" />
@@ -560,7 +574,7 @@ export function PluginsPane() {
                 aria-hidden="true"
                 className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                   pluginsInfo.python_installed
-                    ? "bg-success motion-safe:animate-pulse"
+                    ? "bg-success motion-safe:animate-status-pulse"
                     : "bg-error"
                 }`}
               />
@@ -610,7 +624,7 @@ export function PluginsPane() {
                     type="button"
                     aria-label="Clear plugin filter"
                     onClick={() => setCatalogFilter("")}
-                    className="absolute right-2 text-ink-muted hover:text-ink cursor-pointer"
+                    className={`absolute right-2 rounded-sm text-ink-muted hover:text-ink focus-visible:text-ink cursor-pointer ${BTN_MOTION}`}
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -631,7 +645,10 @@ export function PluginsPane() {
           {/* Structured hairline-separated table-like rows */}
           <div className="flex-1 overflow-y-auto divide-y divide-border-subtle">
             {healthErr && pluginsInfo.plugins.length === 0 ? (
-              <div role="alert" className="p-3 m-2.5 rounded-md bg-error/10 border border-error/30 space-y-2 text-xs">
+              <div
+                role="alert"
+                className="ui-enter-notice p-3 m-2.5 rounded-md bg-error/10 border border-error/30 space-y-2 text-xs"
+              >
                 <div className="flex items-start gap-2">
                   <AlertTriangle className="w-3.5 h-3.5 text-error shrink-0 mt-0.5" />
                   <div className="min-w-0">
@@ -645,12 +662,18 @@ export function PluginsPane() {
                 </div>
                 <button
                   type="button"
+                  disabled={refreshingCatalog}
+                  aria-busy={refreshingCatalog}
                   onClick={() => {
                     void handleRefreshCatalog();
                   }}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-surface-raised hover:bg-surface-hover border border-border text-[11px] text-ink cursor-pointer"
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-surface-raised hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-50 border border-border text-[11px] text-ink cursor-pointer ${BTN_MOTION}`}
                 >
-                  <RotateCcw className="w-3 h-3" />
+                  {refreshingCatalog ? (
+                    <Spinner data-icon="inline-start" size="xs" />
+                  ) : (
+                    <RotateCcw className="w-3 h-3" />
+                  )}
                   <span>Retry</span>
                 </button>
               </div>
@@ -676,10 +699,12 @@ export function PluginsPane() {
                     onClick={() => {
                       void loadPluginIntoEditor(p.name);
                     }}
-                    className={`w-full text-left px-3 py-2.5 cursor-pointer transition-colors space-y-1.5 border-l-2 ${
+                    className={`w-full text-left px-3 py-2.5 cursor-pointer transition-[background-color,border-color,color] duration-[var(--motion-duration-fast)] ease-standard motion-reduce:transition-none space-y-1.5 border-l-2 ${
+                      !catalogFilter ? "ui-enter-fade" : ""
+                    } ${
                       isSelected
                         ? "border-l-accent bg-surface-active text-ink"
-                        : "border-l-transparent bg-transparent hover:bg-surface-hover"
+                        : "border-l-transparent bg-transparent hover:bg-surface-hover focus-visible:bg-surface-hover"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -750,10 +775,10 @@ export function PluginsPane() {
                 type="button"
                 aria-pressed={activeTab === "run"}
                 onClick={() => setActiveTab("run")}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-sm text-xs font-medium cursor-pointer transition-colors border ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-sm text-xs font-medium cursor-pointer border ${BTN_MOTION} ${
                   activeTab === "run"
                     ? "bg-surface-active text-ink border-accent/40"
-                    : "text-ink-secondary hover:text-ink hover:bg-surface-hover border-transparent"
+                    : "text-ink-secondary hover:text-ink focus-visible:text-ink hover:bg-surface-hover focus-visible:bg-surface-hover border-transparent"
                 }`}
               >
                 <Play className="w-3 h-3" />
@@ -764,10 +789,10 @@ export function PluginsPane() {
               type="button"
               aria-pressed={activeTab === "code" || creatingNew}
               onClick={() => setActiveTab("code")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-sm text-xs font-medium cursor-pointer transition-colors border ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-sm text-xs font-medium cursor-pointer border ${BTN_MOTION} ${
                 activeTab === "code" || creatingNew
                   ? "bg-surface-active text-ink border-accent/40"
-                  : "text-ink-secondary hover:text-ink hover:bg-surface-hover border-transparent"
+                  : "text-ink-secondary hover:text-ink focus-visible:text-ink hover:bg-surface-hover focus-visible:bg-surface-hover border-transparent"
               }`}
             >
               <Code2 className="w-3.5 h-3.5" />
@@ -788,9 +813,19 @@ export function PluginsPane() {
           {activeTab === "run" && !creatingNew ? (
             selectedManifest ? (
               <article
+                key={`run-${selectedManifest.name}`}
                 data-slot="card"
-                className="max-w-2xl mx-auto rounded-lg bg-surface-raised border border-border overflow-hidden"
+                className="ui-enter-fade-rise max-w-2xl mx-auto rounded-lg bg-surface-raised border border-border overflow-hidden"
               >
+                {runningPlugin && (
+                  <ProgressBar
+                    value={null}
+                    tone="accent"
+                    size="xs"
+                    label="Launching plugin on Pixel 7 Pro"
+                    className="rounded-none"
+                  />
+                )}
                 <div
                   data-slot="card-header"
                   className="px-5 sm:px-6 py-4 sm:py-5 border-b border-border-subtle flex items-start justify-between gap-3 flex-wrap"
@@ -929,7 +964,7 @@ export function PluginsPane() {
                   {runError && (
                     <div
                       role="alert"
-                      className="rounded-md bg-error/10 border border-error/35 px-3 py-2.5 text-xs font-mono text-error flex items-center gap-2"
+                      className="ui-enter-notice rounded-md bg-error/10 border border-error/35 px-3 py-2.5 text-xs font-mono text-error flex items-center gap-2"
                     >
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                       <span>{runError}</span>
@@ -951,13 +986,10 @@ export function PluginsPane() {
                     onClick={() => {
                       void handleRunSelected();
                     }}
-                    className="px-5 py-2 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:pointer-events-none text-primary-foreground text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className={`px-5 py-2 rounded-md bg-primary hover:bg-primary/90 focus-visible:bg-primary/90 disabled:opacity-50 disabled:pointer-events-none text-primary-foreground text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${BTN_MOTION}`}
                   >
                     {runningPlugin ? (
-                      <Loader2
-                        data-icon="inline-start"
-                        className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none"
-                      />
+                      <Spinner data-icon="inline-start" size="sm" />
                     ) : (
                       <Play
                         data-icon="inline-start"
@@ -979,9 +1011,23 @@ export function PluginsPane() {
           ) : (
             /* Edit Python & Manifest Tab */
             <article
+              key={`edit-${creatingNew ? "new" : selectedName ?? "none"}`}
               data-slot="card"
-              className="max-w-4xl mx-auto rounded-lg bg-surface-raised border border-border overflow-hidden"
+              className="ui-enter-fade-rise max-w-4xl mx-auto rounded-lg bg-surface-raised border border-border overflow-hidden"
             >
+              {(edBusy || loadingPluginDetail) && (
+                <ProgressBar
+                  value={null}
+                  tone={edBusy ? "primary" : "accent"}
+                  size="xs"
+                  label={
+                    edBusy
+                      ? "Saving plugin to Pixel 7 Pro"
+                      : "Loading plugin source"
+                  }
+                  className="rounded-none"
+                />
+              )}
               <div data-slot="card-content" className="p-5 sm:p-6 space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                   <div className="space-y-1.5">
@@ -1054,10 +1100,10 @@ export function PluginsPane() {
                             aria-checked={selected}
                             title={opt.title}
                             onClick={() => setEdOutputMode(opt.value)}
-                            className={`px-2 py-1 rounded-sm text-xs font-mono cursor-pointer transition-colors border ${
+                            className={`px-2 py-1 rounded-sm text-xs font-mono cursor-pointer border ${BTN_MOTION} ${
                               selected
                                 ? "bg-surface-active text-ink border-accent/40"
-                                : "bg-transparent text-ink-secondary hover:text-ink hover:bg-surface-hover border-transparent"
+                                : "bg-transparent text-ink-secondary hover:text-ink focus-visible:text-ink hover:bg-surface-hover focus-visible:bg-surface-hover border-transparent"
                             }`}
                           >
                             {opt.label}
@@ -1113,15 +1159,25 @@ export function PluginsPane() {
                     </span>
                     <span className="text-ink-muted">Tab inserts 4 spaces</span>
                   </label>
-                  <textarea
-                    id="plugin-ed-code"
-                    rows={15}
-                    spellCheck={false}
-                    value={edCode}
-                    onChange={(ev) => setEdCode(ev.target.value)}
-                    onKeyDown={handleCodeKeyDown}
-                    className={`w-full bg-sunken border border-border rounded-md p-3 text-xs font-mono text-ink resize-y leading-relaxed ${inputFocusCls}`}
-                  />
+                  {loadingPluginDetail && !creatingNew && !edCode ? (
+                    <div
+                      aria-busy="true"
+                      className="rounded-md border border-border bg-sunken p-4 space-y-2.5"
+                    >
+                      <span className="sr-only">Loading plugin source</span>
+                      <Skeleton variant="text" lines={6} />
+                    </div>
+                  ) : (
+                    <textarea
+                      id="plugin-ed-code"
+                      rows={15}
+                      spellCheck={false}
+                      value={edCode}
+                      onChange={(ev) => setEdCode(ev.target.value)}
+                      onKeyDown={handleCodeKeyDown}
+                      className={`w-full bg-sunken border border-border rounded-md p-3 text-xs font-mono text-ink resize-y leading-relaxed ${inputFocusCls}`}
+                    />
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -1153,19 +1209,23 @@ export function PluginsPane() {
                       disabled={edBusy}
                       aria-busy={edBusy}
                       onClick={() => setConfirmDeleteOpen(true)}
-                      className="px-3 py-1.5 rounded-md bg-destructive/10 hover:bg-destructive/20 disabled:opacity-50 disabled:pointer-events-none border border-destructive/35 text-xs font-medium text-destructive flex items-center gap-1.5 cursor-pointer transition-colors"
+                      className={`px-3 py-1.5 rounded-md bg-destructive/10 hover:bg-destructive/20 focus-visible:bg-destructive/20 disabled:opacity-50 disabled:pointer-events-none border border-destructive/35 text-xs font-medium text-destructive flex items-center gap-1.5 cursor-pointer ${BTN_MOTION}`}
                     >
-                      <Trash2
-                        data-icon="inline-start"
-                        className="w-3.5 h-3.5"
-                      />
+                      {edBusy && confirmDeleteOpen ? (
+                        <Spinner data-icon="inline-start" size="sm" />
+                      ) : (
+                        <Trash2
+                          data-icon="inline-start"
+                          className="w-3.5 h-3.5"
+                        />
+                      )}
                       <span>Delete Plugin</span>
                     </button>
                   )}
                   {edMsg && (
                     <span
                       role={edMsg.kind === "error" ? "alert" : "status"}
-                      className={`text-xs font-mono break-words ${
+                      className={`ui-enter-notice text-xs font-mono break-words ${
                         edMsg.kind === "error" ? "text-error" : "text-success"
                       }`}
                     >
@@ -1181,13 +1241,10 @@ export function PluginsPane() {
                   onClick={() => {
                     void handleSavePlugin();
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:pointer-events-none text-primary-foreground text-xs font-semibold cursor-pointer transition-colors"
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-primary hover:bg-primary/90 focus-visible:bg-primary/90 disabled:opacity-50 disabled:pointer-events-none text-primary-foreground text-xs font-semibold cursor-pointer ${BTN_MOTION}`}
                 >
                   {edBusy ? (
-                    <Loader2
-                      data-icon="inline-start"
-                      className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none"
-                    />
+                    <Spinner data-icon="inline-start" size="sm" />
                   ) : (
                     <Save data-icon="inline-start" className="w-3.5 h-3.5" />
                   )}

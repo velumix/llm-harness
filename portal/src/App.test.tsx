@@ -676,4 +676,207 @@ describe("App Mission Control integration", () => {
     ).toBeInTheDocument();
     expect(within(scratchpad).queryByText("closed")).not.toBeInTheDocument();
   });
+
+  it("renders shell motion states: ProgressBar escalation, dirty URL cue, Sync spinner, rail indicator slide, and JobSidebar loading skeletons + delete spinner", async () => {
+    let resolveInitialRuns!: (res: Response) => void;
+    let resolveDelete!: (res: Response) => void;
+    let runsCallCount = 0;
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const urlStr = typeof input === "string" ? input : input.toString();
+      const parsedUrl = new URL(urlStr);
+      const method = init?.method ?? "GET";
+      const path = parsedUrl.pathname;
+
+      if (path === "/api/health") {
+        return jsonResponse({
+          ok: true,
+          user: "c0deconnoiseur@gmail.com",
+          service: "harness-phone",
+          db_ok: true,
+          run_count: 1,
+          active_runs: 1,
+        });
+      }
+      if (path === "/api/system") {
+        return jsonResponse({
+          service: "harness-phone",
+          arch: "arm64",
+          os: "android",
+          kernel: "6.1.75",
+          daemon_uptime_secs: 3725,
+          mem_total_mb: 11400,
+          mem_available_mb: 912,
+          mem_used_pct: 92,
+          disk_summary: "80% (204G/256G)",
+          db_size_kb: 512,
+          run_count: 1,
+          active_runs: 1,
+          goroutines: 24,
+          go_heap_mb: 18.5,
+        });
+      }
+      if (path === "/api/runs" && method === "GET") {
+        runsCallCount += 1;
+        if (runsCallCount === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveInitialRuns = resolve;
+          });
+        }
+        return jsonResponse([
+          {
+            id: "run-live",
+            mode: "llm",
+            provider: "echo",
+            model: "local-echo",
+            status: "running",
+            prompt: "Streaming prompt",
+            duration_ms: 0,
+            created_at: "2026-12-19T05:05:00Z",
+          },
+        ]);
+      }
+      if (path === "/api/runs/run-live" && method === "DELETE") {
+        return new Promise<Response>((resolve) => {
+          resolveDelete = resolve;
+        });
+      }
+      if (path === "/api/settings") {
+        return jsonResponse({
+          default_provider: "echo",
+          default_model: "local-echo",
+          system_prompt: "",
+          openai_base_url: "",
+          has_anthropic_key: false,
+          has_openai_key: false,
+          has_gemini_key: false,
+        });
+      }
+      if (path === "/api/auth/antigravity/status") {
+        return jsonResponse({
+          installed: true,
+          version: "1.4.0",
+          signed_in: false,
+          login_pending: false,
+        });
+      }
+      if (path === "/api/plugins") {
+        return jsonResponse({
+          python_installed: true,
+          python_version: "3.12.2",
+          plugins_dir: "/data/plugins",
+          plugins: [],
+        });
+      }
+      return jsonResponse({ error: `unexpected ${method} ${path}` }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(
+      <AppProvider>
+        <App />
+      </AppProvider>,
+    );
+
+    // JobSidebar displays skeleton rows while initial /api/runs fetch is pending
+    const sidebar = screen.getByLabelText("Job Queue Sidebar");
+    const loadingRegion = within(sidebar).getByRole("status", {
+      name: "Loading runs",
+    });
+    expect(loadingRegion).toHaveAttribute("aria-busy", "true");
+    expect(
+      loadingRegion.querySelectorAll('[data-slot="skeleton"]').length,
+    ).toBeGreaterThanOrEqual(3);
+
+    // TopBar RAM (>=90% -> error) and Disk (>=75% -> warning) use compositor scaleX ProgressBar
+    const ramBar = await screen.findByRole("progressbar", {
+      name: "Pixel 7 Pro memory usage",
+    });
+    await waitFor(() => {
+      expect(ramBar).toHaveAttribute("aria-valuenow", "92");
+    });
+    const ramIndicator = ramBar.querySelector('[data-slot="progress-indicator"]') as HTMLElement;
+    expect(ramIndicator.style.transform).toBe("scaleX(0.92)");
+    expect(ramIndicator.style.width).toBe("");
+    expect(ramIndicator.className).toContain("bg-error");
+
+    const diskBar = screen.getByRole("progressbar", {
+      name: "Pixel 7 Pro disk usage",
+    });
+    expect(diskBar).toHaveAttribute("aria-valuenow", "80");
+    const diskIndicator = diskBar.querySelector('[data-slot="progress-indicator"]') as HTMLElement;
+    expect(diskIndicator.style.transform).toBe("scaleX(0.8)");
+    expect(diskIndicator.className).toContain("bg-warning");
+
+    // Critical pressure notice enters with fade-rise class
+    const notice = screen.getByRole("alert");
+    expect(notice.className).toContain("ui-enter-fade-rise");
+
+    // Dirty Daemon URL cue + Sync button pending Spinner composition
+    const urlInput = screen.getByLabelText("Daemon URL");
+    await user.clear(urlInput);
+    await user.type(urlInput, "https://alt-phone.ts.net");
+    expect(urlInput).toHaveAttribute("data-dirty", "true");
+    const syncBtn = screen.getByRole("button", { name: "Sync daemon state" });
+    await user.click(syncBtn);
+    expect(syncBtn).toHaveAttribute("aria-busy", "true");
+    expect(syncBtn.querySelector('[data-slot="spinner"]')).toBeInTheDocument();
+
+    // Toast enters with ui-enter-toast
+    const statusToasts = screen.getAllByRole("status");
+    const toastEl = statusToasts.find((el) =>
+      el.textContent?.includes("Synced with Pixel 7 Pro"),
+    );
+    expect(toastEl?.className).toContain("ui-enter-toast");
+
+    // ActivityRail sliding indicator translates via compositor transform on view switch
+    const nav = screen.getByRole("navigation", { name: "Workspace navigation" });
+    const railIndicator = nav.querySelector(
+      '[data-slot="rail-active-indicator"]',
+    ) as HTMLElement;
+    expect(railIndicator.style.transform).toContain("0");
+    await user.click(
+      within(nav).getByRole("button", { name: "LLM Scratchpad Focus" }),
+    );
+    expect(railIndicator.style.transform).toContain("1");
+
+    // Resolve initial runs -> skeletons give way to fade-in run row + delete pending Spinner
+    act(() => {
+      resolveInitialRuns(
+        jsonResponse([
+          {
+            id: "run-live",
+            mode: "llm",
+            provider: "echo",
+            model: "local-echo",
+            status: "running",
+            prompt: "Streaming prompt",
+            duration_ms: 0,
+            created_at: "2026-12-19T05:05:00Z",
+          },
+        ]),
+      );
+    });
+
+    expect(
+      await within(sidebar).findByText("Streaming prompt"),
+    ).toBeInTheDocument();
+    expect(
+      within(sidebar).queryByRole("status", { name: "Loading runs" }),
+    ).not.toBeInTheDocument();
+
+    const deleteBtn = within(sidebar).getByRole("button", { name: "Delete run" });
+    await user.click(deleteBtn);
+    expect(deleteBtn).toHaveAttribute("aria-busy", "true");
+    expect(deleteBtn).toBeDisabled();
+    expect(deleteBtn.querySelector('[data-slot="spinner"]')).toBeInTheDocument();
+
+    act(() => {
+      resolveDelete(jsonResponse({ ok: true }));
+    });
+    await waitFor(() => {
+      expect(deleteBtn).not.toBeDisabled();
+    });
+  });
 });
