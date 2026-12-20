@@ -12,12 +12,14 @@
   />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <!-- Oswald (headings/wordmark/badges), Mona Sans (body), JetBrains Mono (data/code). System stacks fall back cleanly offline. -->
   <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Mona+Sans:wght@200..900&amp;family=Oswald:wght@200..700&amp;display=swap"
     rel="stylesheet"
   />
 </head>
-<body class="bg-[#070a10] text-[#e6edf3] antialiased selection:bg-sky-500/30 selection:text-white overflow-hidden">
+<body class="bg-canvas text-ink antialiased selection:bg-accent/35 selection:text-ink overflow-hidden">
+  <div class="canvas-noise" aria-hidden="true"></div>
   <div id="root"></div>
   <script type="module" src="/src/main.tsx"></script>
 </body>
