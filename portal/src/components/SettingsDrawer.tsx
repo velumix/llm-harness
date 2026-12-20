@@ -12,16 +12,24 @@ import * as api from "../api";
 import { useApp } from "../store";
 import type { SettingsPatch } from "../types";
 
+const PROVIDER_OPTIONS = [
+  { value: "antigravity", label: "Google Antigravity (OAuth)" },
+  { value: "anthropic", label: "Anthropic (Claude)" },
+  { value: "openai", label: "OpenAI / Compatible" },
+  { value: "gemini", label: "Google Gemini" },
+  { value: "echo", label: "Echo (Local Test)" },
+] as const;
+
 function KeyStatusBadge({ configured }: { configured: boolean }) {
   if (configured) {
     return (
-      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/10 text-emerald-300 border border-emerald-500/35">
+      <span className="px-1.5 py-0.5 rounded-sm text-[10px] font-mono bg-success/10 text-success border border-success/35">
         configured
       </span>
     );
   }
   return (
-    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-[#141c28] text-slate-500 border border-[#232f42]">
+    <span className="px-1.5 py-0.5 rounded-sm text-[10px] font-mono bg-sunken text-ink-muted border border-border-subtle">
       unset
     </span>
   );
@@ -150,23 +158,25 @@ export function SettingsDrawer() {
       ? "agy installed"
       : "agy not installed";
 
+  const isSaveError = statusMsg.startsWith("Save failed:");
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex justify-end"
+      className="fixed inset-0 z-50 bg-canvas/80 backdrop-blur-xs flex justify-end"
       onClick={() => setSettingsOpen(false)}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Settings"
-        className="w-full max-w-md h-full bg-[#0e141e] border-l border-[#243042] shadow-2xl flex flex-col"
+        className="w-full max-w-md h-full bg-surface-raised border-l border-border shadow-2xl shadow-black/60 flex flex-col"
         onClick={(ev) => ev.stopPropagation()}
       >
         {/* Header */}
-        <div className="h-12 shrink-0 px-4 border-b border-[#1f2937] flex items-center justify-between gap-2">
+        <div className="h-12 shrink-0 px-4 border-b border-border bg-surface flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Settings className="w-4 h-4 text-sky-400 shrink-0" />
-            <h2 className="text-sm font-semibold text-slate-100 truncate">
+            <Settings className="w-4 h-4 text-ink-secondary shrink-0" />
+            <h2 className="label-display text-sm font-medium text-ink-secondary truncate">
               Phone Daemon Settings
             </h2>
           </div>
@@ -175,7 +185,7 @@ export function SettingsDrawer() {
             onClick={() => setSettingsOpen(false)}
             aria-label="Close settings"
             title="Close (Esc)"
-            className="p-1.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-[#192232] cursor-pointer transition"
+            className="p-1.5 rounded-md text-ink-secondary hover:text-ink hover:bg-surface-hover cursor-pointer transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -184,10 +194,10 @@ export function SettingsDrawer() {
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {/* Daemon URL Editor */}
-          <div className="rounded-xl bg-[#0a0f18] border border-[#1d283b] p-3.5 space-y-2">
+          <div className="rounded-lg bg-surface border border-border p-3.5 space-y-2">
             <label
               htmlFor="settings-daemon-url"
-              className="block text-xs font-medium text-slate-300"
+              className="label-display block text-[11px] font-medium text-ink-muted"
             >
               Tailscale Daemon URL
             </label>
@@ -204,12 +214,12 @@ export function SettingsDrawer() {
                   }
                 }}
                 placeholder="https://harness-phone.tail956e36.ts.net"
-                className="flex-1 min-w-0 bg-[#080b11] border border-[#232f42] rounded-md px-2.5 py-1.5 text-xs font-mono text-slate-200 focus:border-sky-500 focus:outline-none"
+                className="flex-1 min-w-0 bg-sunken border border-border rounded-md px-2.5 py-1.5 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)]"
               />
               <button
                 type="button"
                 onClick={handleApplyUrl}
-                className="px-3 py-1.5 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-xs font-medium text-sky-200 cursor-pointer transition shrink-0"
+                className="px-3 py-1.5 rounded-md bg-surface-raised hover:bg-surface-hover border border-border hover:border-border-bright text-xs font-medium text-ink cursor-pointer transition-colors shrink-0"
               >
                 Apply &amp; Sync
               </button>
@@ -217,24 +227,24 @@ export function SettingsDrawer() {
           </div>
 
           {/* Google Antigravity OAuth Card */}
-          <div className="rounded-xl bg-[#0a0f18] border border-[#223047] p-3.5 space-y-3">
+          <div className="rounded-lg bg-surface border border-border p-3.5 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div className="space-y-1.5 min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span className="text-xs font-semibold text-slate-100">
+                  <Sparkles className="w-3.5 h-3.5 text-accent shrink-0" />
+                  <span className="label-display text-xs font-medium text-ink-secondary">
                     Google Antigravity OAuth
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-[#141c28] text-slate-300 border border-[#243247]">
+                  <span className="px-1.5 py-0.5 rounded-sm text-[10px] font-mono bg-sunken text-ink-secondary border border-border">
                     {agyVersionBadge}
                   </span>
                   <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono border ${
+                    className={`px-1.5 py-0.5 rounded-sm text-[10px] font-mono border ${
                       antigravityAuth.signed_in
-                        ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
-                        : "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                        ? "bg-success/10 text-success border-success/35"
+                        : "bg-warning/10 text-warning border-warning/35"
                     }`}
                   >
                     {antigravityAuth.signed_in ? "Signed In" : "Not Signed In"}
@@ -250,14 +260,14 @@ export function SettingsDrawer() {
                 }}
                 aria-label="Refresh Antigravity status"
                 title="Refresh Antigravity status"
-                className="p-1.5 rounded-md bg-[#131b27] hover:bg-[#1b2638] border border-[#232f42] text-slate-400 hover:text-slate-200 cursor-pointer transition shrink-0"
+                className="p-1.5 rounded-md bg-surface-raised hover:bg-surface-hover border border-border hover:border-border-bright text-ink-secondary hover:text-ink cursor-pointer transition-colors shrink-0"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
               </button>
             </div>
 
             {antigravityAuth.status_text && (
-              <p className="text-[11px] font-mono text-slate-400 leading-relaxed break-words bg-[#080b11] border border-[#1a2434] rounded-md px-2.5 py-1.5">
+              <p className="text-[11px] font-mono text-ink-secondary leading-relaxed break-words bg-sunken border border-border-subtle rounded-md px-2.5 py-1.5">
                 {antigravityAuth.status_text}
               </p>
             )}
@@ -265,18 +275,18 @@ export function SettingsDrawer() {
             {authErr && (
               <p
                 role="alert"
-                className="text-[11px] font-mono text-rose-300 bg-rose-500/10 border border-rose-500/35 rounded-md px-2.5 py-1.5 break-words"
+                className="text-[11px] font-mono text-error bg-error/10 border border-error/35 rounded-md px-2.5 py-1.5 break-words"
               >
                 {authErr}
               </p>
             )}
 
             {antigravityAuth.signed_in ? (
-              <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/35 p-3 space-y-2.5">
+              <div className="rounded-md bg-success/10 border border-success/30 p-3 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-                    <span className="text-xs font-semibold text-emerald-200 truncate">
+                    <span className="w-2 h-2 rounded-full bg-success shrink-0" />
+                    <span className="text-xs font-semibold text-ink truncate">
                       Connected to Google Antigravity
                     </span>
                   </div>
@@ -286,7 +296,7 @@ export function SettingsDrawer() {
                     onClick={() => {
                       void handleLogoutAntigravity();
                     }}
-                    className="px-2.5 py-1 rounded-md bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-50 border border-rose-500/40 text-rose-200 text-[11px] font-medium cursor-pointer transition shrink-0"
+                    className="px-2.5 py-1 rounded-md bg-destructive/10 hover:bg-destructive/20 disabled:opacity-50 border border-destructive/35 text-destructive text-[11px] font-medium cursor-pointer transition-colors shrink-0"
                   >
                     {authBusy ? "Signing out..." : "Sign Out"}
                   </button>
@@ -297,7 +307,7 @@ export function SettingsDrawer() {
                     {antigravityAuth.models.map((model) => (
                       <span
                         key={model}
-                        className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-mono text-emerald-200"
+                        className="px-1.5 py-0.5 rounded-sm bg-sunken border border-border text-[10px] font-mono text-ink-secondary"
                       >
                         {model}
                       </span>
@@ -312,7 +322,7 @@ export function SettingsDrawer() {
                   setSettingsOpen(false);
                   void startOneClickGoogleLogin();
                 }}
-                className="w-full px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-2"
+                className="w-full px-3 py-2 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer transition-colors flex items-center justify-center gap-2"
               >
                 <span>Sign in with Google</span>
               </button>
@@ -321,30 +331,44 @@ export function SettingsDrawer() {
 
           {/* Defaults & System Prompt */}
           <div className="space-y-1.5">
-            <label
-              htmlFor="settings-default-provider"
-              className="block text-xs text-slate-400"
+            <span
+              id="settings-default-provider-label"
+              className="label-display block text-[11px] font-medium text-ink-muted"
             >
               Default LLM Provider
-            </label>
-            <select
+            </span>
+            <div
               id="settings-default-provider"
-              value={defaultProvider}
-              onChange={(ev) => setDefaultProvider(ev.target.value)}
-              className="w-full bg-[#080b11] border border-[#232f42] rounded-md px-2.5 py-2 text-xs font-mono text-slate-200 focus:border-sky-500 focus:outline-none"
+              role="radiogroup"
+              aria-labelledby="settings-default-provider-label"
+              className="flex flex-wrap gap-1 p-1 rounded-md bg-sunken border border-border"
             >
-              <option value="antigravity">Google Antigravity (OAuth)</option>
-              <option value="anthropic">Anthropic (Claude)</option>
-              <option value="openai">OpenAI / Compatible</option>
-              <option value="gemini">Google Gemini</option>
-              <option value="echo">Echo (Local Test)</option>
-            </select>
+              {PROVIDER_OPTIONS.map((opt) => {
+                const selected = defaultProvider === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setDefaultProvider(opt.value)}
+                    className={`px-2.5 py-1.5 rounded-sm text-[11px] font-mono cursor-pointer transition-colors border ${
+                      selected
+                        ? "bg-surface-active text-ink border-[var(--warm-glow)]"
+                        : "bg-transparent text-ink-secondary hover:text-ink hover:bg-surface-hover border-transparent"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="settings-default-model"
-              className="block text-xs text-slate-400"
+              className="block text-xs text-ink-secondary"
             >
               Default Model
             </label>
@@ -354,14 +378,14 @@ export function SettingsDrawer() {
               value={defaultModel}
               onChange={(ev) => setDefaultModel(ev.target.value)}
               placeholder="claude-sonnet-4-20250514"
-              className="w-full bg-[#080b11] border border-[#232f42] rounded-md px-2.5 py-2 text-xs font-mono text-slate-200 focus:border-sky-500 focus:outline-none"
+              className="w-full bg-sunken border border-border rounded-md px-2.5 py-2 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)]"
             />
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="settings-system-prompt"
-              className="block text-xs text-slate-400"
+              className="block text-xs text-ink-secondary"
             >
               System Prompt
             </label>
@@ -370,14 +394,14 @@ export function SettingsDrawer() {
               rows={3}
               value={systemPrompt}
               onChange={(ev) => setSystemPrompt(ev.target.value)}
-              className="w-full bg-[#080b11] border border-[#232f42] rounded-md px-2.5 py-2 text-xs font-mono text-slate-200 focus:border-sky-500 focus:outline-none resize-y"
+              className="w-full bg-sunken border border-border rounded-md px-2.5 py-2 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)] resize-y"
             />
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="settings-openai-base"
-              className="block text-xs text-slate-400"
+              className="block text-xs text-ink-secondary"
             >
               OpenAI-Compatible Base URL (OpenAI / OpenRouter / Ollama)
             </label>
@@ -387,19 +411,19 @@ export function SettingsDrawer() {
               value={openaiBase}
               onChange={(ev) => setOpenaiBase(ev.target.value)}
               placeholder="https://api.openai.com/v1"
-              className="w-full bg-[#080b11] border border-[#232f42] rounded-md px-2.5 py-2 text-xs font-mono text-slate-200 focus:border-sky-500 focus:outline-none"
+              className="w-full bg-sunken border border-border rounded-md px-2.5 py-2 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)]"
             />
           </div>
 
           {/* Phone-Only API Keys */}
-          <div className="pt-3 border-t border-[#1f2937] space-y-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="pt-3 border-t border-border space-y-3">
+            <div className="label-display text-[11px] font-medium text-ink-muted">
               Provider API Keys (Stored on Phone Only)
             </div>
 
             {/* Anthropic */}
             <div className="space-y-1">
-              <div className="flex items-center justify-between text-xs text-slate-400">
+              <div className="flex items-center justify-between text-xs text-ink-secondary">
                 <label htmlFor="settings-key-anthropic">Anthropic API Key</label>
                 <KeyStatusBadge configured={settings.has_anthropic_key} />
               </div>
@@ -411,7 +435,7 @@ export function SettingsDrawer() {
                   value={keyAnthropic}
                   onChange={(ev) => setKeyAnthropic(ev.target.value)}
                   placeholder="sk-ant-... (leave blank to keep existing)"
-                  className="w-full bg-[#080b11] border border-[#232f42] rounded-md pl-2.5 pr-9 py-2 text-xs font-mono text-slate-200 focus:border-sky-500 focus:outline-none"
+                  className="w-full bg-sunken border border-border rounded-md pl-2.5 pr-9 py-2 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)]"
                 />
                 <button
                   type="button"
@@ -421,7 +445,7 @@ export function SettingsDrawer() {
                       ? "Hide Anthropic API key"
                       : "Reveal Anthropic API key"
                   }
-                  className="absolute right-2 p-1 text-slate-400 hover:text-slate-200 cursor-pointer"
+                  className="absolute right-2 p-1 rounded-sm text-ink-muted hover:text-ink cursor-pointer transition-colors"
                 >
                   {showAnthropic ? (
                     <EyeOff className="w-3.5 h-3.5" />
@@ -434,7 +458,7 @@ export function SettingsDrawer() {
 
             {/* OpenAI */}
             <div className="space-y-1">
-              <div className="flex items-center justify-between text-xs text-slate-400">
+              <div className="flex items-center justify-between text-xs text-ink-secondary">
                 <label htmlFor="settings-key-openai">OpenAI API Key</label>
                 <KeyStatusBadge configured={settings.has_openai_key} />
               </div>
@@ -446,7 +470,7 @@ export function SettingsDrawer() {
                   value={keyOpenai}
                   onChange={(ev) => setKeyOpenai(ev.target.value)}
                   placeholder="sk-... (leave blank to keep existing)"
-                  className="w-full bg-[#080b11] border border-[#232f42] rounded-md pl-2.5 pr-9 py-2 text-xs font-mono text-slate-200 focus:border-sky-500 focus:outline-none"
+                  className="w-full bg-sunken border border-border rounded-md pl-2.5 pr-9 py-2 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)]"
                 />
                 <button
                   type="button"
@@ -454,7 +478,7 @@ export function SettingsDrawer() {
                   aria-label={
                     showOpenai ? "Hide OpenAI API key" : "Reveal OpenAI API key"
                   }
-                  className="absolute right-2 p-1 text-slate-400 hover:text-slate-200 cursor-pointer"
+                  className="absolute right-2 p-1 rounded-sm text-ink-muted hover:text-ink cursor-pointer transition-colors"
                 >
                   {showOpenai ? (
                     <EyeOff className="w-3.5 h-3.5" />
@@ -467,7 +491,7 @@ export function SettingsDrawer() {
 
             {/* Gemini */}
             <div className="space-y-1">
-              <div className="flex items-center justify-between text-xs text-slate-400">
+              <div className="flex items-center justify-between text-xs text-ink-secondary">
                 <label htmlFor="settings-key-gemini">Google Gemini API Key</label>
                 <KeyStatusBadge configured={settings.has_gemini_key} />
               </div>
@@ -479,7 +503,7 @@ export function SettingsDrawer() {
                   value={keyGemini}
                   onChange={(ev) => setKeyGemini(ev.target.value)}
                   placeholder="AIza... (leave blank to keep existing)"
-                  className="w-full bg-[#080b11] border border-[#232f42] rounded-md pl-2.5 pr-9 py-2 text-xs font-mono text-slate-200 focus:border-sky-500 focus:outline-none"
+                  className="w-full bg-sunken border border-border rounded-md pl-2.5 pr-9 py-2 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)]"
                 />
                 <button
                   type="button"
@@ -489,7 +513,7 @@ export function SettingsDrawer() {
                       ? "Hide Google Gemini API key"
                       : "Reveal Google Gemini API key"
                   }
-                  className="absolute right-2 p-1 text-slate-400 hover:text-slate-200 cursor-pointer"
+                  className="absolute right-2 p-1 rounded-sm text-ink-muted hover:text-ink cursor-pointer transition-colors"
                 >
                   {showGemini ? (
                     <EyeOff className="w-3.5 h-3.5" />
@@ -503,8 +527,12 @@ export function SettingsDrawer() {
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-[#1f2937] bg-[#0b0f17] flex items-center justify-between gap-3">
-          <span className="text-[11px] text-slate-400 truncate">
+        <div className="p-4 border-t border-border bg-surface flex items-center justify-between gap-3">
+          <span
+            className={`text-[11px] truncate ${
+              isSaveError ? "text-error" : "text-ink-secondary"
+            }`}
+          >
             {statusMsg}
           </span>
           <button
@@ -513,7 +541,7 @@ export function SettingsDrawer() {
             onClick={() => {
               void handleSave();
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer transition shrink-0"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 text-primary-foreground text-xs font-semibold cursor-pointer transition-colors shrink-0"
           >
             <Save className="w-3.5 h-3.5" />
             <span>{saving ? "Saving..." : "Save to Phone"}</span>

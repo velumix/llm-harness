@@ -284,18 +284,18 @@ export function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-start justify-center pt-16 sm:pt-20 px-4"
+      className="fixed inset-0 z-50 bg-canvas/80 backdrop-blur-xs flex items-start justify-center pt-16 sm:pt-20 px-4"
       onClick={() => setPaletteOpen(false)}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Command Palette"
-        className="w-full max-w-lg rounded-xl bg-[#0e141e] border border-[#2a384f] shadow-2xl overflow-hidden"
+        className="w-full max-w-lg rounded-lg bg-surface-raised border border-border-bright shadow-2xl shadow-black/70 overflow-hidden"
         onClick={(ev) => ev.stopPropagation()}
       >
-        <div className="px-3.5 py-2.5 border-b border-[#1f2937] flex items-center gap-2.5">
-          <Search className="w-4 h-4 text-slate-400 shrink-0" />
+        <div className="px-3.5 py-2.5 border-b border-border bg-sunken flex items-center gap-2.5">
+          <Search className="w-4 h-4 text-ink-muted shrink-0" />
           <input
             ref={inputRef}
             type="text"
@@ -328,14 +328,14 @@ export function CommandPalette() {
             }}
             placeholder="Type a command, view, provider, or diagnostic..."
             aria-label="Search commands"
-            className="flex-1 bg-transparent border-0 focus:outline-none text-sm text-slate-100 placeholder:text-slate-500"
+            className="flex-1 bg-transparent border-0 rounded-sm px-1 py-0.5 focus:outline-none text-sm text-ink placeholder:text-ink-muted"
           />
           <button
             type="button"
             onClick={() => setPaletteOpen(false)}
-            className="px-1.5 py-0.5 rounded bg-[#151e2c] border border-[#243042] text-[10px] font-mono text-slate-400 hover:text-slate-200 cursor-pointer"
+            className="px-1.5 py-0.5 rounded-sm bg-surface-raised border border-border text-[10px] font-mono text-ink-muted hover:text-ink hover:border-border-bright cursor-pointer transition-colors"
           >
-            ESC
+            <kbd className="font-mono">ESC</kbd>
           </button>
         </div>
 
@@ -345,7 +345,7 @@ export function CommandPalette() {
           className="max-h-80 overflow-y-auto p-1.5 space-y-0.5"
         >
           {matches.length === 0 ? (
-            <div className="px-3 py-6 text-center text-xs text-slate-500">
+            <div className="px-3 py-6 text-center text-xs text-ink-muted">
               No matching commands for &ldquo;{query}&rdquo;
             </div>
           ) : (
@@ -359,27 +359,47 @@ export function CommandPalette() {
                   aria-selected={isActive}
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => runAction(act.id)}
-                  className={`w-full px-3 py-2 rounded-lg flex items-center justify-between gap-3 text-left cursor-pointer transition ${
+                  className={`w-full px-3 py-2 rounded-md flex items-center justify-between gap-3 text-left cursor-pointer transition-colors border ${
                     isActive
-                      ? "bg-[#162234] border border-sky-500/40"
-                      : "hover:bg-[#162030] border border-transparent"
+                      ? "bg-surface-active text-ink border-border-bright"
+                      : "bg-transparent hover:bg-surface-hover border-transparent"
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="text-xs font-medium text-slate-100 truncate">
+                    <div className="text-xs font-medium text-ink truncate">
                       {act.title}
                     </div>
-                    <div className="text-[11px] font-mono text-slate-500 truncate">
+                    <div className="text-[11px] font-mono text-ink-muted truncate">
                       {act.subtitle}
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#121926] border border-[#243042] text-sky-300 shrink-0">
+                  <span className="px-2 py-0.5 rounded-sm text-[10px] font-mono bg-sunken border border-border text-ink-secondary shrink-0">
                     {act.tag}
                   </span>
                 </button>
               );
             })
           )}
+        </div>
+
+        <div className="px-3.5 py-2 border-t border-border-subtle bg-surface flex items-center justify-between gap-3 text-[10px] font-mono text-ink-muted select-none">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1">
+              <kbd className="px-1.5 py-0.5 rounded-sm bg-sunken border border-border text-ink-secondary">
+                ↑↓
+              </kbd>
+              <span>Navigate</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <kbd className="px-1.5 py-0.5 rounded-sm bg-sunken border border-border text-ink-secondary">
+                ↵
+              </kbd>
+              <span>Run</span>
+            </span>
+          </div>
+          <span className="tabular-nums">
+            {matches.length} {matches.length === 1 ? "command" : "commands"}
+          </span>
         </div>
       </div>
     </div>

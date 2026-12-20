@@ -319,13 +319,13 @@ export function PluginsPane() {
   };
 
   return (
-    <section className="flex-1 min-h-0 flex flex-col md:flex-row bg-[#090c12] overflow-hidden">
+    <section className="flex-1 min-h-0 flex flex-col md:flex-row bg-canvas overflow-hidden">
       {/* Left: Plugin Catalog */}
-      <aside className="w-full md:w-80 max-h-64 md:max-h-none shrink-0 bg-[#0d121a] border-b md:border-b-0 md:border-r border-[#1d2635] flex flex-col min-h-0">
-        <div className="h-10 px-3 border-b border-[#1d2635] flex items-center justify-between gap-2 select-none">
+      <aside className="w-full md:w-80 max-h-64 md:max-h-none shrink-0 bg-surface border-b md:border-b-0 md:border-r border-border flex flex-col min-h-0">
+        <div className="h-10 px-3 border-b border-border flex items-center justify-between gap-2 select-none">
           <div className="flex items-center gap-2 min-w-0">
-            <Puzzle className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span className="text-xs font-semibold text-slate-200 truncate">
+            <Puzzle className="w-4 h-4 text-ink-secondary shrink-0" />
+            <span className="label-display text-xs font-medium text-ink-secondary truncate">
               Python Plugins
             </span>
           </div>
@@ -338,14 +338,14 @@ export function PluginsPane() {
               }}
               aria-label="Refresh plugins"
               title="Refresh plugins from Pixel 7 Pro"
-              className="p-1 rounded bg-[#141c28] hover:bg-[#1c2638] border border-[#232f42] text-slate-400 hover:text-slate-200 cursor-pointer transition"
+              className="p-1 rounded-sm bg-surface-raised hover:bg-surface-hover border border-border hover:border-border-bright text-ink-secondary hover:text-ink cursor-pointer transition-colors"
             >
               <RefreshCw className="w-3 h-3" />
             </button>
             <button
               type="button"
               onClick={startNewPlugin}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-[11px] font-medium text-emerald-300 cursor-pointer transition"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-surface-raised hover:bg-surface-hover border border-border hover:border-border-bright text-[11px] font-medium text-ink cursor-pointer transition-colors"
             >
               <Plus className="w-3 h-3" />
               <span>New</span>
@@ -354,26 +354,26 @@ export function PluginsPane() {
         </div>
 
         {/* Python runtime status banner */}
-        <div className="px-3 py-2 border-b border-[#1d2635] bg-[#0a0e15] space-y-1 text-[11px] font-mono">
+        <div className="px-3 py-2 border-b border-border bg-sunken space-y-1 text-[11px] font-mono">
           <div className="flex items-center justify-between gap-2">
             <span
               className={
                 pluginsInfo.python_installed
-                  ? "text-emerald-300 truncate"
-                  : "text-rose-300 truncate"
+                  ? "text-success truncate"
+                  : "text-error truncate"
               }
             >
               {pluginsInfo.python_installed
                 ? `● ${pluginsInfo.python_version || "python3"}`
                 : "○ python3 not found"}
             </span>
-            <span className="text-slate-500 tabular-nums shrink-0">
+            <span className="text-ink-muted tabular-nums shrink-0">
               {pluginsInfo.plugins.length} plugins
             </span>
           </div>
           {pluginsInfo.plugins_dir && (
             <div
-              className="text-[10px] text-slate-500 truncate"
+              className="text-[10px] text-ink-muted truncate"
               title={pluginsInfo.plugins_dir}
             >
               {pluginsInfo.plugins_dir}
@@ -381,11 +381,11 @@ export function PluginsPane() {
           )}
         </div>
 
-        {/* Catalog List */}
-        <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
+        {/* Catalog List: flat hairline-separated rows */}
+        <div className="flex-1 overflow-y-auto divide-y divide-border-subtle">
           {pluginsInfo.plugins.length === 0 ? (
-            <div className="px-3 py-6 text-center text-xs text-slate-500">
-              No plugins found. Click <span className="text-emerald-300">+ New</span> to create one.
+            <div className="px-3 py-6 text-center text-xs text-ink-muted">
+              No plugins found. Click <span className="text-ink">+ New</span> to create one.
             </div>
           ) : (
             pluginsInfo.plugins.map((p) => {
@@ -397,42 +397,34 @@ export function PluginsPane() {
                   onClick={() => {
                     void loadPluginIntoEditor(p.name);
                   }}
-                  className={`w-full text-left p-2.5 rounded-lg border cursor-pointer transition space-y-1 ${
+                  className={`w-full text-left px-3 py-2.5 cursor-pointer transition-colors space-y-1 ${
                     isSelected
-                      ? "border-emerald-500/55 bg-[#121e28] shadow-sm shadow-emerald-950/30"
-                      : "border-[#1d2635] bg-[#090d14] hover:border-[#2e3d54]"
+                      ? "bg-surface-active text-ink"
+                      : "bg-transparent hover:bg-surface-hover"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-100 truncate">
+                    <span className="text-xs font-medium text-ink truncate">
                       {p.title || p.name}
                     </span>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {p.category && (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-[#141d2b] border border-[#243248] text-sky-300">
-                          {p.category}
-                        </span>
-                      )}
-                    </div>
+                    {p.category && (
+                      <span className="text-[10px] font-mono text-ink-muted shrink-0">
+                        {p.category}
+                      </span>
+                    )}
                   </div>
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
-                    <span className="text-slate-500 truncate">
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-ink-muted">
+                    <span className="truncate">
                       plugins/{p.name}
                     </span>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <span
-                        className={`px-1.5 py-0.5 rounded border ${
-                          p.output_mode === "terminal"
-                            ? "bg-amber-500/10 border-amber-500/30 text-amber-300"
-                            : "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                        }`}
-                      >
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="px-1.5 py-0.5 rounded-sm border border-border-subtle text-ink-muted">
                         {p.output_mode || "markdown"}
                       </span>
                       {p.has_venv && (
                         <span
                           title="Plugin has isolated Python .venv"
-                          className="px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-500/35 text-violet-300"
+                          className="px-1.5 py-0.5 rounded-sm border border-border-subtle text-ink-secondary"
                         >
                           venv
                         </span>
@@ -440,7 +432,7 @@ export function PluginsPane() {
                     </div>
                   </div>
                   {p.description && (
-                    <p className="text-[11px] text-slate-400 leading-snug line-clamp-2">
+                    <p className="text-[11px] text-ink-secondary leading-snug line-clamp-2">
                       {p.description}
                     </p>
                   )}
@@ -454,16 +446,16 @@ export function PluginsPane() {
       {/* Right: Runner & Inline Python Studio */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
         {/* Tab bar */}
-        <div className="h-10 shrink-0 px-4 bg-[#0d121a] border-b border-[#1d2635] flex items-center justify-between gap-3 select-none">
-          <div className="flex items-center gap-1.5">
+        <div className="h-10 shrink-0 px-4 bg-surface border-b border-border flex items-center justify-between gap-3 select-none">
+          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-md bg-sunken border border-border">
             {!creatingNew && (
               <button
                 type="button"
                 onClick={() => setActiveTab("run")}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium cursor-pointer transition ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-sm text-xs font-medium cursor-pointer transition-colors border ${
                   activeTab === "run"
-                    ? "bg-[#182334] text-emerald-300 border border-emerald-500/40"
-                    : "text-slate-400 hover:text-slate-200 border border-transparent"
+                    ? "bg-surface-active text-ink border-[var(--warm-glow)]"
+                    : "text-ink-secondary hover:text-ink hover:bg-surface-hover border-transparent"
                 }`}
               >
                 <Play className="w-3 h-3" />
@@ -473,10 +465,10 @@ export function PluginsPane() {
             <button
               type="button"
               onClick={() => setActiveTab("code")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium cursor-pointer transition ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-sm text-xs font-medium cursor-pointer transition-colors border ${
                 activeTab === "code" || creatingNew
-                  ? "bg-[#182334] text-sky-300 border border-sky-500/40"
-                  : "text-slate-400 hover:text-slate-200 border border-transparent"
+                  ? "bg-surface-active text-ink border-[var(--warm-glow)]"
+                  : "text-ink-secondary hover:text-ink hover:bg-surface-hover border-transparent"
               }`}
             >
               <Code2 className="w-3.5 h-3.5" />
@@ -484,8 +476,8 @@ export function PluginsPane() {
             </button>
           </div>
 
-          <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-mono text-slate-500 truncate">
-            <FolderCode className="w-3.5 h-3.5 shrink-0 text-slate-500" />
+          <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-mono text-ink-muted truncate">
+            <FolderCode className="w-3.5 h-3.5 shrink-0 text-ink-muted" />
             <span className="truncate">{pluginsInfo.plugins_dir || "~/harness/plugins"}</span>
           </div>
         </div>
@@ -494,34 +486,34 @@ export function PluginsPane() {
         <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
           {activeTab === "run" && !creatingNew ? (
             selectedManifest ? (
-              <div className="max-w-2xl mx-auto rounded-2xl bg-[#0e141e] border border-[#1f2937] p-5 sm:p-6 space-y-5 shadow-xl shadow-black/25">
+              <div className="max-w-2xl mx-auto rounded-lg bg-surface-raised border border-border p-5 sm:p-6 space-y-5">
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                   <div className="space-y-1.5 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-base font-semibold text-slate-100">
+                      <h2 className="font-display text-lg font-medium tracking-wide text-ink">
                         {selectedManifest.title || selectedManifest.name}
                       </h2>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
+                      <span className="px-2 py-0.5 rounded-sm text-[10px] font-mono bg-sunken text-ink-secondary border border-border">
                         {selectedManifest.output_mode || "markdown"}
                       </span>
                       {selectedManifest.has_venv && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-violet-500/15 text-violet-300 border border-violet-500/35">
+                        <span className="px-2 py-0.5 rounded-sm text-[10px] font-mono bg-sunken text-ink-secondary border border-border">
                           .venv active
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-400 leading-relaxed">
+                    <p className="text-xs text-ink-secondary leading-relaxed">
                       {selectedManifest.description}
                     </p>
                   </div>
-                  <span className="text-[11px] font-mono text-slate-500 shrink-0">
+                  <span className="text-[11px] font-mono text-ink-muted shrink-0">
                     plugins/{selectedManifest.name}/
                     {selectedManifest.entrypoint || "main.py"}
                   </span>
                 </div>
 
                 {selectedManifest.args.length > 0 && (
-                  <div className="space-y-3.5 pt-3 border-t border-[#1d2635]">
+                  <div className="space-y-3.5 pt-4 border-t border-border-subtle">
                     {selectedManifest.args.map((arg) => {
                       const fieldId = `plugin-arg-${selectedManifest.name}-${arg.name}`;
                       const value = argValues[arg.name] ?? arg.default ?? "";
@@ -532,14 +524,14 @@ export function PluginsPane() {
                         <div key={arg.name} className="space-y-1.5">
                           <label
                             htmlFor={fieldId}
-                            className="text-xs text-slate-300 flex items-center gap-1.5 flex-wrap"
+                            className="text-xs text-ink-secondary flex items-center gap-1.5 flex-wrap"
                           >
-                            <span className="font-medium">{label}</span>
-                            <span className="text-[10px] font-mono text-slate-500">
+                            <span className="font-medium text-ink">{label}</span>
+                            <span className="text-[10px] font-mono text-ink-muted">
                               ({arg.name})
                             </span>
                             {arg.required && (
-                              <span className="px-1.5 py-0.5 rounded bg-rose-500/10 border border-rose-500/30 text-[10px] font-mono text-rose-300">
+                              <span className="px-1.5 py-0.5 rounded-sm bg-error/10 border border-error/35 text-[10px] font-mono text-error">
                                 required
                               </span>
                             )}
@@ -560,7 +552,7 @@ export function PluginsPane() {
                                   [arg.name]: next,
                                 }));
                               }}
-                              className="w-full bg-[#080b11] border border-[#232f42] focus:border-emerald-500/70 focus:outline-none rounded-lg px-3 py-2 text-xs font-mono text-slate-100 placeholder:text-slate-500 resize-y"
+                              className="w-full bg-sunken border border-border focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)] rounded-md px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-muted resize-y"
                             />
                           ) : (
                             <input
@@ -584,7 +576,7 @@ export function PluginsPane() {
                                   [arg.name]: next,
                                 }));
                               }}
-                              className="w-full bg-[#080b11] border border-[#232f42] focus:border-emerald-500/70 focus:outline-none rounded-lg px-3 py-2 text-xs font-mono text-slate-100 placeholder:text-slate-500"
+                              className="w-full bg-sunken border border-border focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)] rounded-md px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-muted"
                             />
                           )}
                         </div>
@@ -596,14 +588,14 @@ export function PluginsPane() {
                 {runError && (
                   <div
                     role="alert"
-                    className="rounded-lg bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs font-mono text-rose-300"
+                    className="rounded-md bg-error/10 border border-error/35 px-3 py-2 text-xs font-mono text-error"
                   >
                     {runError}
                   </div>
                 )}
 
                 <div className="pt-2 flex items-center justify-between gap-3 flex-wrap">
-                  <span className="text-[11px] font-mono text-slate-500">
+                  <span className="text-[11px] font-mono text-ink-muted">
                     Streams live via WSS &amp; persists output to SQLite
                   </span>
                   <button
@@ -612,7 +604,7 @@ export function PluginsPane() {
                     onClick={() => {
                       void handleRunSelected();
                     }}
-                    className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm shadow-emerald-950/50 cursor-pointer transition"
+                    className="px-5 py-2 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 text-primary-foreground text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <Play className="w-3.5 h-3.5" />
                     <span>
@@ -622,19 +614,19 @@ export function PluginsPane() {
                 </div>
               </div>
             ) : (
-              <div className="py-16 text-center text-xs text-slate-500">
+              <div className="py-16 text-center text-xs text-ink-muted">
                 Select a Python plugin from the left list or click + New to
                 create one.
               </div>
             )
           ) : (
             /* Edit Python & Manifest Tab */
-            <div className="max-w-4xl mx-auto space-y-4">
+            <div className="max-w-4xl mx-auto rounded-lg bg-surface-raised border border-border p-5 sm:p-6 space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <label
                     htmlFor="plugin-ed-slug"
-                    className="text-[11px] text-slate-400 font-mono"
+                    className="block text-[11px] text-ink-secondary font-mono"
                   >
                     Slug (folder name)
                   </label>
@@ -645,14 +637,14 @@ export function PluginsPane() {
                     disabled={!creatingNew}
                     onChange={(ev) => setEdSlug(ev.target.value)}
                     placeholder="my-plugin"
-                    className="w-full bg-[#080b11] disabled:opacity-55 border border-[#232f42] rounded-md px-2.5 py-1.5 text-xs font-mono text-slate-100 focus:border-sky-500 focus:outline-none"
+                    className="w-full bg-sunken disabled:opacity-55 border border-border rounded-md px-2.5 py-1.5 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)]"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <label
                     htmlFor="plugin-ed-title"
-                    className="text-[11px] text-slate-400 font-mono"
+                    className="block text-[11px] text-ink-secondary font-mono"
                   >
                     Title
                   </label>
@@ -661,34 +653,57 @@ export function PluginsPane() {
                     type="text"
                     value={edTitle}
                     onChange={(ev) => setEdTitle(ev.target.value)}
-                    className="w-full bg-[#080b11] border border-[#232f42] rounded-md px-2.5 py-1.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                    className="w-full bg-sunken border border-border rounded-md px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)]"
                   />
                 </div>
 
                 <div className="space-y-1">
-                  <label
-                    htmlFor="plugin-ed-output-mode"
-                    className="text-[11px] text-slate-400 font-mono"
+                  <span
+                    id="plugin-ed-output-mode-label"
+                    className="block text-[11px] text-ink-secondary font-mono"
                   >
                     Output Mode
-                  </label>
-                  <select
+                  </span>
+                  <div
                     id="plugin-ed-output-mode"
-                    value={edOutputMode}
-                    onChange={(ev) =>
-                      setEdOutputMode(
-                        ev.target.value === "terminal" ? "terminal" : "markdown",
-                      )
-                    }
-                    className="w-full bg-[#080b11] border border-[#232f42] rounded-md px-2.5 py-1.5 text-xs font-mono text-slate-100 focus:border-sky-500 focus:outline-none"
+                    role="radiogroup"
+                    aria-labelledby="plugin-ed-output-mode-label"
+                    className="grid grid-cols-2 gap-0.5 p-0.5 rounded-md bg-sunken border border-border"
                   >
-                    <option value="markdown">
-                      markdown (renders in Scratchpad)
-                    </option>
-                    <option value="terminal">
-                      terminal (raw console lines)
-                    </option>
-                  </select>
+                    {(
+                      [
+                        {
+                          value: "markdown",
+                          label: "markdown",
+                          title: "markdown (renders in Scratchpad)",
+                        },
+                        {
+                          value: "terminal",
+                          label: "terminal",
+                          title: "terminal (raw console lines)",
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const selected = edOutputMode === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          title={opt.title}
+                          onClick={() => setEdOutputMode(opt.value)}
+                          className={`px-2 py-1 rounded-sm text-xs font-mono cursor-pointer transition-colors border ${
+                            selected
+                              ? "bg-surface-active text-ink border-[var(--warm-glow)]"
+                              : "bg-transparent text-ink-secondary hover:text-ink hover:bg-surface-hover border-transparent"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -696,7 +711,7 @@ export function PluginsPane() {
                 <div className="md:col-span-2 space-y-1">
                   <label
                     htmlFor="plugin-ed-desc"
-                    className="text-[11px] text-slate-400 font-mono"
+                    className="block text-[11px] text-ink-secondary font-mono"
                   >
                     Description
                   </label>
@@ -705,14 +720,14 @@ export function PluginsPane() {
                     type="text"
                     value={edDesc}
                     onChange={(ev) => setEdDesc(ev.target.value)}
-                    className="w-full bg-[#080b11] border border-[#232f42] rounded-md px-2.5 py-1.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                    className="w-full bg-sunken border border-border rounded-md px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)]"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <label
                     htmlFor="plugin-ed-category"
-                    className="text-[11px] text-slate-400 font-mono"
+                    className="block text-[11px] text-ink-secondary font-mono"
                   >
                     Category
                   </label>
@@ -721,7 +736,7 @@ export function PluginsPane() {
                     type="text"
                     value={edCategory}
                     onChange={(ev) => setEdCategory(ev.target.value)}
-                    className="w-full bg-[#080b11] border border-[#232f42] rounded-md px-2.5 py-1.5 text-xs font-mono text-slate-100 focus:border-sky-500 focus:outline-none"
+                    className="w-full bg-sunken border border-border rounded-md px-2.5 py-1.5 text-xs font-mono text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)]"
                   />
                 </div>
               </div>
@@ -729,13 +744,13 @@ export function PluginsPane() {
               <div className="space-y-1">
                 <label
                   htmlFor="plugin-ed-code"
-                  className="text-[11px] text-slate-400 font-mono flex items-center justify-between gap-2"
+                  className="text-[11px] text-ink-secondary font-mono flex items-center justify-between gap-2"
                 >
                   <span>
                     {edEntrypoint || "main.py"} (reads JSON args on stdin; print
                     @@LOG:... for console, stdout for Markdown)
                   </span>
-                  <span className="text-slate-500">Tab inserts 4 spaces</span>
+                  <span className="text-ink-muted">Tab inserts 4 spaces</span>
                 </label>
                 <textarea
                   id="plugin-ed-code"
@@ -744,14 +759,14 @@ export function PluginsPane() {
                   value={edCode}
                   onChange={(ev) => setEdCode(ev.target.value)}
                   onKeyDown={handleCodeKeyDown}
-                  className="w-full bg-[#06080d] border border-[#232f42] rounded-lg p-3 text-xs font-mono text-emerald-100 focus:border-sky-500 focus:outline-none resize-y leading-relaxed"
+                  className="w-full bg-sunken border border-border rounded-md p-3 text-xs font-mono text-ink focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)] resize-y leading-relaxed"
                 />
               </div>
 
               <div className="space-y-1">
                 <label
                   htmlFor="plugin-ed-args"
-                  className="text-[11px] text-slate-400 font-mono"
+                  className="block text-[11px] text-ink-secondary font-mono"
                 >
                   Args Schema JSON (plugin.json → args)
                 </label>
@@ -761,7 +776,7 @@ export function PluginsPane() {
                   spellCheck={false}
                   value={edArgsJson}
                   onChange={(ev) => setEdArgsJson(ev.target.value)}
-                  className="w-full bg-[#06080d] border border-[#232f42] rounded-lg p-3 text-xs font-mono text-slate-300 focus:border-sky-500 focus:outline-none resize-y"
+                  className="w-full bg-sunken border border-border rounded-md p-3 text-xs font-mono text-ink-secondary focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)] resize-y"
                 />
               </div>
 
@@ -774,7 +789,7 @@ export function PluginsPane() {
                       onClick={() => {
                         void handleDeletePlugin();
                       }}
-                      className="px-3 py-1.5 rounded-md bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-50 border border-rose-500/35 text-xs text-rose-300 flex items-center gap-1.5 cursor-pointer transition"
+                      className="px-3 py-1.5 rounded-md bg-destructive/10 hover:bg-destructive/20 disabled:opacity-50 border border-destructive/35 text-xs font-medium text-destructive flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Delete Plugin</span>
@@ -784,7 +799,7 @@ export function PluginsPane() {
                     <span
                       role={edMsg.kind === "error" ? "alert" : "status"}
                       className={`text-xs font-mono truncate ${
-                        edMsg.kind === "error" ? "text-rose-300" : "text-sky-300"
+                        edMsg.kind === "error" ? "text-error" : "text-success"
                       }`}
                     >
                       {edMsg.text}
@@ -798,7 +813,7 @@ export function PluginsPane() {
                   onClick={() => {
                     void handleSavePlugin();
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer transition"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 text-primary-foreground text-xs font-semibold cursor-pointer transition-colors"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>{edBusy ? "Saving..." : "Save Plugin to Phone"}</span>

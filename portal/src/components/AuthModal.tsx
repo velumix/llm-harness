@@ -142,30 +142,27 @@ export function AuthModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-canvas/80 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={() => setAuthModalOpen(false)}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Google Antigravity Sign-In"
-        className="w-full max-w-md rounded-2xl bg-[#0d121b] border border-[#233148] shadow-2xl shadow-black/70 overflow-hidden"
+        className="w-full max-w-md rounded-lg bg-surface-raised border border-border shadow-2xl shadow-black/70 overflow-hidden"
         onClick={(ev) => ev.stopPropagation()}
       >
-        {/* Top accent bar */}
-        <div className="h-0.5 w-full bg-gradient-to-r from-emerald-400 via-sky-400 to-blue-500" />
-
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-[#1b2535] flex items-center justify-between gap-3">
+        <div className="px-5 py-3.5 border-b border-border bg-surface flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-[#141d2b] border border-[#243248] flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 rounded-md bg-sunken border border-border flex items-center justify-center shrink-0">
               <GoogleMark className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-slate-100 tracking-tight truncate">
+              <h2 className="label-display text-sm font-medium text-ink-secondary truncate">
                 Google Antigravity Sign-In
               </h2>
-              <p className="text-[11px] font-mono text-slate-500 truncate">
+              <p className="text-[11px] font-mono text-ink-muted truncate">
                 {headerSubtitle}
               </p>
             </div>
@@ -176,7 +173,7 @@ export function AuthModal() {
             onClick={() => setAuthModalOpen(false)}
             aria-label="Close Google Antigravity Sign-In"
             title="Close (Esc)"
-            className="p-1.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-[#182233] transition cursor-pointer"
+            className="p-1.5 rounded-md text-ink-secondary hover:text-ink hover:bg-surface-hover transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -186,15 +183,15 @@ export function AuthModal() {
         <div className="p-5 space-y-4">
           {antigravityAuth.signed_in ? (
             <div className="space-y-4">
-              <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/35 p-4 space-y-2.5">
-                <div className="flex items-center gap-2 text-emerald-300">
+              <div className="rounded-md bg-success/10 border border-success/30 p-4 space-y-2.5">
+                <div className="flex items-center gap-2 text-success">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span className="text-sm font-semibold">
+                  <span className="text-sm font-semibold text-ink">
                     Signed in to Google Antigravity
                   </span>
                 </div>
                 {antigravityAuth.status_text && (
-                  <p className="text-xs font-mono text-emerald-200/80 break-words">
+                  <p className="text-xs font-mono text-ink-secondary break-words">
                     {antigravityAuth.status_text}
                   </p>
                 )}
@@ -203,7 +200,7 @@ export function AuthModal() {
                     {antigravityAuth.models.map((model) => (
                       <span
                         key={model}
-                        className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-mono text-emerald-200"
+                        className="px-2 py-0.5 rounded-sm bg-sunken border border-border text-[10px] font-mono text-ink-secondary"
                       >
                         {model}
                       </span>
@@ -215,7 +212,7 @@ export function AuthModal() {
               <button
                 type="button"
                 onClick={finishGoogleSignIn}
-                className="w-full px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer transition"
+                className="w-full px-4 py-2 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer transition-colors"
               >
                 Done
               </button>
@@ -224,29 +221,28 @@ export function AuthModal() {
             /* Pixel 7 Pro Loopback (mode === "auto") */
             <>
               <div className="flex flex-col items-center text-center pt-2 pb-1 space-y-3.5">
-                {/* Pulse ring indicator */}
-                <div className="relative w-16 h-16 flex items-center justify-center">
-                  <span className="absolute inset-0 rounded-full bg-emerald-400/20 animate-ping" />
-                  <span className="absolute inset-1 rounded-full border border-sky-400/40 animate-pulse" />
-                  <div className="relative w-12 h-12 rounded-full bg-[#101826] border border-emerald-400/50 shadow-lg shadow-emerald-950/50 flex items-center justify-center">
-                    <GoogleMark className="w-6 h-6" />
+                {/* Restrained status ring */}
+                <div className="relative w-14 h-14 flex items-center justify-center">
+                  <span className="absolute inset-0 rounded-full border border-[var(--warm-glow)] animate-pulse" />
+                  <div className="relative w-11 h-11 rounded-full bg-sunken border border-border-bright flex items-center justify-center">
+                    <GoogleMark className="w-5 h-5" />
                   </div>
                 </div>
 
                 <div className="space-y-1.5 max-w-sm">
-                  <h3 className="text-sm font-semibold text-slate-100">
+                  <h3 className="text-sm font-semibold text-ink">
                     {authModalBusy
                       ? "Opening Google Sign-In on your Pixel 7 Pro..."
                       : "Google Sign-In opened on your Pixel 7 Pro"}
                   </h3>
-                  <p className="text-xs text-slate-400 leading-relaxed">
+                  <p className="text-xs text-ink-secondary leading-relaxed">
                     Tap your Google account on the phone — this window will sign
                     in and close automatically.
                   </p>
                 </div>
 
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-mono text-emerald-300">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sunken border border-[var(--warm-glow)] text-[11px] font-mono text-ink">
+                  <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
                   <span>
                     {antigravityAuth.callback_port > 0
                       ? `Waiting for phone sign-in · :${antigravityAuth.callback_port}`
@@ -255,7 +251,7 @@ export function AuthModal() {
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-[#182233] space-y-2">
+              <div className="pt-3 border-t border-border-subtle space-y-2.5">
                 <button
                   type="button"
                   disabled={authModalBusy}
@@ -263,7 +259,7 @@ export function AuthModal() {
                     setPasteFallback(false);
                     void startGoogleCodeLogin();
                   }}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-50 border border-sky-500/40 flex items-center justify-between gap-2 text-left text-xs font-medium text-sky-200 transition cursor-pointer"
+                  className="w-full px-3.5 py-2 rounded-md bg-surface hover:bg-surface-hover disabled:opacity-50 border border-border hover:border-border-bright flex items-center justify-between gap-2 text-left text-xs font-medium text-ink transition-colors cursor-pointer"
                 >
                   <span>
                     {authModalBusy
@@ -279,14 +275,14 @@ export function AuthModal() {
                     onClick={() => {
                       void startOneClickGoogleLogin();
                     }}
-                    className="text-[11px] text-slate-400 hover:text-slate-200 py-0.5 cursor-pointer transition"
+                    className="text-[11px] text-ink-secondary hover:text-ink py-0.5 cursor-pointer transition-colors"
                   >
                     ↻ Re-open on Phone
                   </button>
                   <button
                     type="button"
                     onClick={() => setPasteFallback(true)}
-                    className="text-[11px] text-slate-500 hover:text-slate-300 py-0.5 cursor-pointer transition"
+                    className="text-[11px] text-ink-muted hover:text-ink py-0.5 cursor-pointer transition-colors"
                   >
                     Paste Callback URL Fallback
                   </button>
@@ -297,12 +293,12 @@ export function AuthModal() {
             /* Remote Browser Code Flow OR Callback URL Fallback */
             <div className="space-y-3.5">
               <div className="space-y-1">
-                <h3 className="text-sm font-semibold text-slate-100">
+                <h3 className="text-sm font-semibold text-ink">
                   {isCodeMode
                     ? "Paste Google authorization code"
                     : "Paste Callback URL Fallback"}
                 </h3>
-                <p className="text-xs text-slate-400 leading-relaxed">
+                <p className="text-xs text-ink-secondary leading-relaxed">
                   {isCodeMode
                     ? "Complete sign-in in the browser tab that opened, then paste the code or callback URL below — it submits automatically."
                     : "Paste the http://localhost:... redirect URL from your browser address bar — it verifies automatically."}
@@ -320,7 +316,7 @@ export function AuthModal() {
                         "noopener,noreferrer",
                       );
                     }}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-medium cursor-pointer transition"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer transition-colors"
                   >
                     <span>Open Sign-In Here</span>
                     <ExternalLink className="w-3.5 h-3.5" />
@@ -331,7 +327,7 @@ export function AuthModal() {
                       api.copyToClipboard(antigravityAuth.auth_url);
                       notify("Copied Google Sign-In URL");
                     }}
-                    className="px-2.5 py-1.5 rounded-lg bg-[#131c2b] hover:bg-[#1a263a] border border-[#233148] text-slate-300 text-xs flex items-center gap-1.5 cursor-pointer transition shrink-0"
+                    className="px-2.5 py-1.5 rounded-md bg-transparent hover:bg-surface-hover border border-border hover:border-border-bright text-ink text-xs flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
                   >
                     <Copy className="w-3.5 h-3.5" />
                     <span>Copy URL</span>
@@ -366,7 +362,7 @@ export function AuthModal() {
                       }
                     }}
                     placeholder="Paste code or http://localhost:... callback URL"
-                    className="flex-1 min-w-0 bg-[#070a10] border border-[#26354d] focus:border-emerald-400/80 focus:outline-none rounded-lg px-3 py-2 text-xs font-mono text-slate-100 placeholder:text-slate-500"
+                    className="flex-1 min-w-0 bg-sunken border border-border focus:border-accent focus:outline-none focus:ring-1 focus:ring-[var(--warm-glow)] rounded-md px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-muted"
                   />
                   <button
                     type="button"
@@ -374,13 +370,13 @@ export function AuthModal() {
                     onClick={() => {
                       void submitCode(codeInput);
                     }}
-                    className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-xs font-semibold cursor-pointer transition shrink-0"
+                    className="px-3.5 py-2 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-45 text-primary-foreground text-xs font-semibold cursor-pointer transition-colors shrink-0"
                   >
                     {submitting ? "Verifying..." : "Verify"}
                   </button>
                 </div>
 
-                <div className="flex items-center justify-between text-[11px] text-slate-500">
+                <div className="flex items-center justify-between text-[11px] text-ink-muted">
                   <span>Auto-submits on paste</span>
                   <button
                     type="button"
@@ -388,7 +384,7 @@ export function AuthModal() {
                       setPasteFallback(false);
                       void startOneClickGoogleLogin();
                     }}
-                    className="text-sky-400 hover:text-sky-300 cursor-pointer transition"
+                    className="text-ink-secondary hover:text-ink underline underline-offset-2 cursor-pointer transition-colors"
                   >
                     ← Back to Pixel 7 Pro auto sign-in
                   </button>
@@ -400,7 +396,7 @@ export function AuthModal() {
           {authModalError && (
             <div
               role="alert"
-              className="rounded-lg bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-[11px] font-mono text-rose-300 break-words"
+              className="rounded-md bg-error/10 border border-error/35 px-3 py-2 text-[11px] font-mono text-error break-words"
             >
               {authModalError}
             </div>
@@ -408,8 +404,8 @@ export function AuthModal() {
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-[#1b2535] bg-[#090d14] flex items-center justify-between gap-3">
-          <span className="text-[11px] font-mono text-slate-500 truncate">
+        <div className="px-5 py-3 border-t border-border bg-surface flex items-center justify-between gap-3">
+          <span className="text-[11px] font-mono text-ink-muted truncate">
             {antigravityAuth.version
               ? `agy ${antigravityAuth.version}`
               : "Google Antigravity OAuth"}
@@ -420,7 +416,7 @@ export function AuthModal() {
             onClick={() => {
               void cancelGoogleLogin();
             }}
-            className="px-3 py-1.5 rounded-lg bg-[#141c28] hover:bg-[#1c2738] border border-[#243247] text-xs font-medium text-slate-300 hover:text-slate-100 cursor-pointer transition"
+            className="px-3 py-1.5 rounded-md bg-transparent hover:bg-surface-hover border border-border hover:border-border-bright text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer transition-colors"
           >
             Cancel
           </button>
